@@ -1,6 +1,6 @@
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../services/net/api_error.dart';
 
 class TeacherProvider with ChangeNotifier {
   final ApiService _api = ApiService();
@@ -33,7 +33,7 @@ class TeacherProvider with ChangeNotifier {
         _dashboardData = response.data['data'];
       }
     } catch (e) {
-      _error = 'Failed to load dashboard';
+      _error = ApiErrorHandler.friendly(e);
     }
 
     _isLoading = false;
@@ -50,7 +50,7 @@ class TeacherProvider with ChangeNotifier {
         _profileData = response.data['data'];
       }
     } catch (e) {
-      _error = 'Failed to load profile';
+      _error = ApiErrorHandler.friendly(e);
     }
 
     _isLoading = false;
@@ -71,25 +71,9 @@ class TeacherProvider with ChangeNotifier {
       }
       // Backend responded but success != true — surface its message.
       _error = response.data['message']?.toString() ?? 'Failed to update profile';
-    } on DioException catch (e) {
-      // Surface the real server error (validation, auth, etc.) instead of a
-      // generic message, and log the body for debugging.
-      // ignore: avoid_print
-      print('updateProfile FAILED status=${e.response?.statusCode} body=${e.response?.data}');
-      final body = e.response?.data;
-      if (body is Map && body['message'] != null) {
-        _error = body['message'].toString();
-      } else if (body is Map && body['errors'] is Map) {
-        // Laravel validation errors: {"errors":{"field":["msg"]}}
-        final firstField = (body['errors'] as Map).values.first;
-        _error = firstField is List && firstField.isNotEmpty
-            ? firstField.first.toString()
-            : 'Validation failed';
-      } else {
-        _error = e.message ?? 'Failed to update profile';
-      }
     } catch (e) {
-      _error = 'Failed to update profile';
+      // Any transport / server / validation error → one clean, safe message.
+      _error = ApiErrorHandler.friendly(e);
     }
 
     _isLoading = false;
@@ -107,7 +91,7 @@ class TeacherProvider with ChangeNotifier {
         _guardians = List.from(response.data['data']);
       }
     } catch (e) {
-      _error = 'Failed to load guardians';
+      _error = ApiErrorHandler.friendly(e);
     }
 
     _isLoading = false;
@@ -159,7 +143,7 @@ class TeacherProvider with ChangeNotifier {
         _reports = List.from(response.data['data']);
       }
     } catch (e) {
-      _error = 'Failed to load reports';
+      _error = ApiErrorHandler.friendly(e);
     }
 
     _isLoading = false;
@@ -185,7 +169,7 @@ class TeacherProvider with ChangeNotifier {
         _paymentsData = response.data['data'];
       }
     } catch (e) {
-      _error = 'Failed to load payments';
+      _error = ApiErrorHandler.friendly(e);
     }
 
     _isLoading = false;
@@ -223,12 +207,7 @@ class TeacherProvider with ChangeNotifier {
             'Could not start bKash payment.',
       };
     } catch (e) {
-      String msg = 'Could not start bKash payment. Please try again.';
-      if (e is DioException) {
-        final d = e.response?.data;
-        if (d is Map && d['message'] != null) msg = d['message'].toString();
-      }
-      return {'success': false, 'message': msg};
+      return {'success': false, 'message': ApiErrorHandler.friendly(e)};
     }
   }
 
@@ -242,7 +221,7 @@ class TeacherProvider with ChangeNotifier {
         _refundsData = response.data['data'];
       }
     } catch (e) {
-      _error = 'Failed to load refunds';
+      _error = ApiErrorHandler.friendly(e);
     }
 
     _isLoading = false;

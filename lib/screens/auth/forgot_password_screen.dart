@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/auth_provider.dart';
+import '../../widgets/premium.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
@@ -103,14 +104,29 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Forgot Password')),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppTheme.pagePadding),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const SizedBox(height: 20),
+            const SizedBox(height: AppTheme.gapMd),
+            const Eyebrow('Account recovery'),
+            const SizedBox(height: AppTheme.gapSm),
+            Text(
+              _codeSent ? 'Set a new password' : 'Reset your password',
+              style: textTheme.headlineSmall,
+            ),
+            const SizedBox(height: AppTheme.gapXs),
+            Text(
+              _codeSent
+                  ? 'Enter the code we sent and choose a new password.'
+                  : 'We\'ll send a verification code to confirm it\'s you.',
+              style: textTheme.bodyMedium,
+            ),
+            const SizedBox(height: AppTheme.gapXl),
             // Method toggle — phone vs email. Locked once a code is sent so the
             // teacher can't switch channel mid-flow (the code belongs to one).
             SegmentedButton<_ResetMethod>(
@@ -131,7 +147,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   ? null
                   : (s) => setState(() => _method = s.first),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: AppTheme.gapXl),
             if (_usingPhone)
               TextFormField(
                 controller: _phoneCtrl,
@@ -139,7 +155,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 enabled: !_codeSent,
                 decoration: const InputDecoration(
                   labelText: 'Phone Number',
-                  prefixIcon: Icon(Icons.phone),
+                  prefixIcon: Icon(Icons.phone_outlined),
                 ),
               )
             else
@@ -149,14 +165,17 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 enabled: !_codeSent,
                 decoration: const InputDecoration(
                   labelText: 'Email Address',
-                  prefixIcon: Icon(Icons.email),
+                  prefixIcon: Icon(Icons.email_outlined),
                 ),
               ),
-            const SizedBox(height: 16),
+            const SizedBox(height: AppTheme.gapLg),
             if (!_codeSent)
-              ElevatedButton(
-                onPressed: _sendCode,
-                child: const Text('Send Reset Code'),
+              Consumer<AuthProvider>(
+                builder: (context, auth, _) => LoadingButton(
+                  label: 'Send Reset Code',
+                  loading: auth.isLoading,
+                  onPressed: _sendCode,
+                ),
               ),
             if (_codeSent) ...[
               TextFormField(
@@ -168,18 +187,21 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   counterText: '',
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppTheme.gapLg),
               TextFormField(
                 controller: _newPassCtrl,
                 obscureText: true,
                 decoration: const InputDecoration(labelText: 'New Password'),
               ),
-              const SizedBox(height: 24),
-              ElevatedButton(
-                onPressed: _resetPassword,
-                child: const Text('Reset Password'),
+              const SizedBox(height: AppTheme.gapXl),
+              Consumer<AuthProvider>(
+                builder: (context, auth, _) => LoadingButton(
+                  label: 'Reset Password',
+                  loading: auth.isLoading,
+                  onPressed: _resetPassword,
+                ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppTheme.gapMd),
               TextButton(
                 onPressed: () => setState(() {
                   _codeSent = false;

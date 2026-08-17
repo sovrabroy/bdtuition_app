@@ -63,6 +63,36 @@ class AppTheme {
         ),
       ];
 
+  /// A slightly deeper lift for the single hero surface on a screen.
+  static List<BoxShadow> get heroShadow => [
+        BoxShadow(
+          color: forest.withOpacity(0.16),
+          blurRadius: 28,
+          offset: const Offset(0, 14),
+        ),
+      ];
+
+  // ── Spacing & rhythm (premium layout system) ──────────────────────────────
+  /// Standard horizontal padding for a page's content.
+  static const double pagePadding = 20;
+  static const double gapXs = 4;
+  static const double gapSm = 8;
+  static const double gapMd = 12;
+  static const double gapLg = 16;
+  static const double gapXl = 24;
+  static const double gapXxl = 32;
+
+  // ── Corner radii ──────────────────────────────────────────────────────────
+  static const double radiusSm = 10;
+  static const double radiusMd = 14;
+  static const double radiusLg = 18;
+  static const double radiusXl = 24;
+
+  // ── Motion (minimal & deliberate — a single restrained fade/slide) ─────────
+  static const Duration motionFast = Duration(milliseconds: 180);
+  static const Duration motionMed = Duration(milliseconds: 340);
+  static const Curve motionCurve = Curves.easeOutCubic;
+
   // ── Type scale (built-in font, deliberate weights & spacing) ──────────────
   static const TextTheme _textTheme = TextTheme(
     displaySmall: TextStyle(

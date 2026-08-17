@@ -7,6 +7,7 @@ import '../../config/theme.dart';
 import '../../models/demo_class.dart';
 import '../../providers/demo_provider.dart';
 import '../../services/location_logger.dart';
+import '../../widgets/premium.dart';
 import 'add_demo_screen.dart';
 import 'check_in_screen.dart';
 import 'checkin_history_screen.dart';
@@ -165,7 +166,7 @@ class _DemoDashboardScreenState extends State<DemoDashboardScreen> {
             const SizedBox(height: 2),
             Text(
               label,
-              style: const TextStyle(fontSize: 12, color: Colors.black54),
+              style: const TextStyle(fontSize: 12, color: AppTheme.slate),
             ),
           ],
         ),
@@ -203,18 +204,22 @@ class _DemoDashboardScreenState extends State<DemoDashboardScreen> {
   Widget _sectionTitle(String title, int count) {
     return Row(
       children: [
-        Text(
-          title,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-        ),
+        Eyebrow(title),
         const SizedBox(width: 8),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
           decoration: BoxDecoration(
-            color: Colors.black12,
-            borderRadius: BorderRadius.circular(10),
+            color: AppTheme.sageSoft,
+            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
           ),
-          child: Text('$count', style: const TextStyle(fontSize: 12)),
+          child: Text(
+            '$count',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.forest,
+            ),
+          ),
         ),
       ],
     );
@@ -226,7 +231,7 @@ class _DemoDashboardScreenState extends State<DemoDashboardScreen> {
       padding: const EdgeInsets.all(16),
       child: Text(
         text,
-        style: const TextStyle(color: Colors.black45),
+        style: const TextStyle(color: AppTheme.muted),
         textAlign: TextAlign.center,
       ),
     );
@@ -262,11 +267,11 @@ class _DemoDashboardScreenState extends State<DemoDashboardScreen> {
             const SizedBox(height: 4),
             Row(
               children: [
-                const Icon(Icons.tag, size: 14, color: Colors.black45),
+                const Icon(Icons.tag, size: 14, color: AppTheme.muted),
                 const SizedBox(width: 4),
                 Text(
                   demo.tuitionCode,
-                  style: const TextStyle(color: Colors.black54, fontSize: 13),
+                  style: const TextStyle(color: AppTheme.slate, fontSize: 13),
                 ),
               ],
             ),
@@ -274,13 +279,13 @@ class _DemoDashboardScreenState extends State<DemoDashboardScreen> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.place, size: 14, color: Colors.black45),
+                const Icon(Icons.place, size: 14, color: AppTheme.muted),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
                     demo.address,
                     style:
-                        const TextStyle(color: Colors.black54, fontSize: 13),
+                        const TextStyle(color: AppTheme.slate, fontSize: 13),
                   ),
                 ),
               ],
@@ -288,11 +293,11 @@ class _DemoDashboardScreenState extends State<DemoDashboardScreen> {
             const SizedBox(height: 6),
             Row(
               children: [
-                const Icon(Icons.schedule, size: 14, color: Colors.black45),
+                const Icon(Icons.schedule, size: 14, color: AppTheme.muted),
                 const SizedBox(width: 4),
                 Text(
                   df.format(demo.scheduledAt),
-                  style: const TextStyle(color: Colors.black54, fontSize: 13),
+                  style: const TextStyle(color: AppTheme.slate, fontSize: 13),
                 ),
               ],
             ),
@@ -372,21 +377,22 @@ class _DemoDashboardScreenState extends State<DemoDashboardScreen> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: Colors.amber.withOpacity(0.12),
+                  color: AppTheme.goldSoft,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.amber.withOpacity(0.4)),
+                  border: Border.all(
+                      color: AppTheme.accentColor.withOpacity(0.35)),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Icon(Icons.sticky_note_2,
-                        size: 15, color: Colors.orange),
+                        size: 15, color: AppTheme.goldDeep),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         demo.notes.trim(),
                         style: const TextStyle(
-                            fontSize: 12.5, color: Colors.black87),
+                            fontSize: 12.5, color: AppTheme.ink),
                       ),
                     ),
                   ],
@@ -624,7 +630,7 @@ class _DemoDashboardScreenState extends State<DemoDashboardScreen> {
             const Text(
               'Write any update here — e.g. the guardian changed the time, '
               'the address was hard to find, or any problem.',
-              style: TextStyle(fontSize: 12.5, color: Colors.black54),
+              style: TextStyle(fontSize: 12.5, color: AppTheme.slate),
             ),
             const SizedBox(height: 12),
             TextField(

@@ -1,17 +1,37 @@
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
+import 'net/dio_interceptors.dart';
 
 class ApiService {
   static final ApiService _instance = ApiService._internal();
   factory ApiService() => _instance;
   ApiService._internal();
 
-  late Dio _dio;
+  /// Optional app-wide hook fired whenever a request comes back 401 (the token
+  /// expired or was revoked). The app can set this once — e.g. AuthProvider
+  /// clears the cached teacher so the UI drops back to the logged-out state.
+  /// Kept as a plain callback so this service has no dependency on the UI.
+  static void Function()? onUnauthorized;
+
+  Dio? _dioInstance;
+  bool _initialised = false;
   String? _token;
 
+  /// Lazily-built HTTP client. Safe even if [init] was never called explicitly,
+  /// so any of the app's services can use ApiService without a fixed init order.
+  Dio get _dio {
+    if (!_initialised) init();
+    return _dioInstance!;
+  }
+
+  /// Builds the Dio client and its interceptor chain. Idempotent: calling it
+  /// more than once (several providers do) is a no-op after the first time.
   void init() {
-    _dio = Dio(BaseOptions(
+    if (_initialised) return;
+    _initialised = true;
+
+    final dio = Dio(BaseOptions(
       baseUrl: ApiConfig.baseUrl,
       connectTimeout: const Duration(seconds: 30),
       receiveTimeout: const Duration(seconds: 30),
@@ -21,7 +41,7 @@ class ApiService {
       },
     ));
 
-    _dio.interceptors.add(InterceptorsWrapper(
+    dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) {
         if (_token != null) {
           options.headers['Authorization'] = 'Bearer $_token';
@@ -30,12 +50,20 @@ class ApiService {
       },
       onError: (error, handler) {
         if (error.response?.statusCode == 401) {
-          // Token expired - clear and redirect to login
+          // Token expired / revoked — clear it and let the app react.
           clearToken();
+          onUnauthorized?.call();
         }
         return handler.next(error);
       },
     ));
+
+    // Auto-retry transient failures on safe (GET/HEAD) requests only.
+    dio.interceptors.add(RetryInterceptor(dio));
+    // Debug-only request/response logging (never logs secrets).
+    dio.interceptors.add(AppLogInterceptor());
+
+    _dioInstance = dio;
   }
 
   Future<void> loadToken() async {
@@ -158,16 +186,21 @@ class ApiService {
 
   // ==================== TUITIONS ====================
 
+  /// Fetches the tuition list. [area] is a free-text keyword (area OR address);
+  /// the backend matches it with a LIKE %keyword% search — the same way the
+  /// admin website's "Tuition Address" field works — so typing "badda" finds
+  /// every dirty label variant ("(Badda and Malibag Zone)", "Badda-Malibag
+  /// Zone", …) instead of needing an exact match.
   Future<Response> getTuitions({
     int page = 1,
     String? city,
-    List<String>? area,
+    String? area,
     String? gender,
     String? tuitionCode,
   }) async {
     Map<String, dynamic> params = {'page': page};
     if (city != null) params['city'] = city;
-    if (area != null && area.isNotEmpty) params['area'] = area;
+    if (area != null && area.trim().isNotEmpty) params['area'] = area.trim();
     if (gender != null) params['gender'] = gender;
     if (tuitionCode != null) params['tuition_code'] = tuitionCode;
     return await _dio.get(ApiConfig.tuitions, queryParameters: params);

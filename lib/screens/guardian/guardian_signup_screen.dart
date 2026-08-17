@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/guardian_provider.dart';
+import '../../widgets/premium.dart';
 import 'guardian_home_screen.dart';
 
 /// Guardian signup ("Sign Up as Guardian"). Wired to the live register API.
@@ -149,18 +150,10 @@ class _GuardianSignupScreenState extends State<GuardianSignupScreen> {
 
                 Consumer<GuardianProvider>(
                   builder: (context, guardian, _) {
-                    return ElevatedButton(
-                      onPressed: guardian.isLoading ? null : _handleSignup,
-                      child: guardian.isLoading
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : const Text('Create Account'),
+                    return LoadingButton(
+                      label: 'Create Account',
+                      loading: guardian.isLoading,
+                      onPressed: _handleSignup,
                     );
                   },
                 ),
@@ -174,15 +167,8 @@ class _GuardianSignupScreenState extends State<GuardianSignupScreen> {
   }
 
   Widget _sectionLabel(String text) => Padding(
-        padding: const EdgeInsets.only(top: 12, bottom: 8),
-        child: Text(
-          text,
-          style: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.bold,
-            color: AppTheme.primaryColor,
-          ),
-        ),
+        padding: const EdgeInsets.only(top: 16, bottom: 10),
+        child: Eyebrow(text),
       );
 
   Widget _field(

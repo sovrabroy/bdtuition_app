@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../services/net/api_error.dart';
 
 class TuitionProvider with ChangeNotifier {
   final ApiService _api = ApiService();
@@ -23,7 +24,11 @@ class TuitionProvider with ChangeNotifier {
 
   // Filters
   String? _selectedCity;
-  List<String> _selectedAreas = [];
+  // Free-text area/address keyword (matched with LIKE on the backend, like the
+  // website's "Tuition Address" search). Replaces the old exact multi-select,
+  // which returned nothing because tuitions.area is dirty free-text with many
+  // label variants for the same place.
+  String? _areaSearch;
   String? _selectedGender;
   String? _searchCode;
 
@@ -53,7 +58,7 @@ class TuitionProvider with ChangeNotifier {
   int get lastPage => _lastPage;
   int get total => _total;
   String? get selectedCity => _selectedCity;
-  List<String> get selectedAreas => _selectedAreas;
+  String? get areaSearch => _areaSearch;
   String? get selectedGender => _selectedGender;
 
   Future<void> loadTuitions({bool refresh = false}) async {
@@ -70,7 +75,7 @@ class TuitionProvider with ChangeNotifier {
       final response = await _api.getTuitions(
         page: _currentPage,
         city: _selectedCity,
-        area: _selectedAreas.isNotEmpty ? _selectedAreas : null,
+        area: _areaSearch,
         gender: _selectedGender,
         tuitionCode: _searchCode,
       );
@@ -87,7 +92,7 @@ class TuitionProvider with ChangeNotifier {
         _total = data['pagination']['total'];
       }
     } catch (e) {
-      _error = 'Failed to load tuitions';
+      _error = ApiErrorHandler.friendly(e);
     }
 
     _isLoading = false;
@@ -118,6 +123,7 @@ class TuitionProvider with ChangeNotifier {
 
   Future<void> loadTuitionDetails(int id) async {
     _isLoading = true;
+    _error = null;
     notifyListeners();
 
     try {
@@ -126,7 +132,7 @@ class TuitionProvider with ChangeNotifier {
         _selectedTuition = response.data['data'];
       }
     } catch (e) {
-      _error = 'Failed to load details';
+      _error = ApiErrorHandler.friendly(e);
     }
 
     _isLoading = false;
@@ -144,7 +150,7 @@ class TuitionProvider with ChangeNotifier {
       }
       return data;
     } catch (e) {
-      return {'success': false, 'message': 'Failed to apply'};
+      return {'success': false, 'message': ApiErrorHandler.friendly(e)};
     }
   }
 
@@ -168,9 +174,9 @@ class TuitionProvider with ChangeNotifier {
     } catch (_) {}
   }
 
-  void setFilters({String? city, List<String>? areas, String? gender, String? code}) {
+  void setFilters({String? city, String? area, String? gender, String? code}) {
     _selectedCity = city;
-    _selectedAreas = areas ?? [];
+    _areaSearch = (area != null && area.trim().isNotEmpty) ? area.trim() : null;
     _selectedGender = gender;
     _searchCode = code;
     notifyListeners();
@@ -178,7 +184,7 @@ class TuitionProvider with ChangeNotifier {
 
   void clearFilters() {
     _selectedCity = null;
-    _selectedAreas = [];
+    _areaSearch = null;
     _selectedGender = null;
     _searchCode = null;
     _areas = [];

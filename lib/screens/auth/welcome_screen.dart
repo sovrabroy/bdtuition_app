@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/tuition_provider.dart';
+import '../../widgets/premium.dart';
 import '../tuitions/public_tuitions_screen.dart';
 import 'login_screen.dart';
 import 'register_screen.dart';
@@ -33,8 +34,14 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     });
   }
 
+  void _go(Widget screen) => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => screen),
+      );
+
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
     return Scaffold(
       body: Container(
         width: double.infinity,
@@ -47,234 +54,194 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         ),
         child: SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const SizedBox(height: 24),
-                // App logo. Falls back to the old icon+text if the image
-                // asset is missing, so the screen never breaks.
-                Image.asset(
-                  'assets/logo.png',
-                  height: 120,
-                  fit: BoxFit.contain,
-                  errorBuilder: (context, error, stackTrace) => Column(
-                    children: const [
-                      Icon(Icons.school, size: 64, color: AppTheme.primaryColor),
-                      SizedBox(height: 12),
-                      Text(
-                        'BDTuition',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 26,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.primaryColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 40),
-
-                // Card with the role choices.
-                Card(
-                  elevation: 4,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 32,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Text(
-                          'Hire the Right Tutor Today',
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTheme.pagePadding,
+              vertical: AppTheme.gapXxl,
+            ),
+            child: FadeIn(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: AppTheme.gapXl),
+                  // App logo. Falls back to the old icon+text if the image
+                  // asset is missing, so the screen never breaks.
+                  Image.asset(
+                    'assets/logo.png',
+                    height: 104,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) => Column(
+                      children: const [
+                        Icon(Icons.school, size: 60, color: AppTheme.primaryColor),
+                        SizedBox(height: 12),
+                        Text(
+                          'BDTuition',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.textPrimary,
+                            fontSize: 26,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.primaryColor,
                           ),
-                        ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'Book one-on-one lessons with verified '
-                          'tutors in your area',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 28),
-
-                        // Hire a Tutor + Become a Tutor side by side.
-                        Row(
-                          children: [
-                            Expanded(
-                              child: ElevatedButton(
-                                onPressed: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => const GuardianLoginScreen(),
-                                  ),
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 16,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(30),
-                                  ),
-                                ),
-                                child: const Text('Hire a Tutor'),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: ElevatedButton(
-                                onPressed: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => const RegisterScreen(),
-                                  ),
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 16,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(30),
-                                  ),
-                                ),
-                                child: const Text('Become a Tutor'),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-
-                        // Sign In (teacher login) as an outlined pill.
-                        OutlinedButton(
-                          onPressed: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const LoginScreen(),
-                            ),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppTheme.primaryColor,
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            side: const BorderSide(
-                              color: AppTheme.primaryColor,
-                              width: 1.5,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(30),
-                            ),
-                          ),
-                          child: const Text(
-                            'Sign In',
-                            style: TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                        ),
-
-                        // Available-tuition count + View All button. Works
-                        // logged-out so guardians/teachers can browse before
-                        // signing in.
-                        const SizedBox(height: 20),
-                        const Divider(),
-                        const SizedBox(height: 12),
-                        Consumer<TuitionProvider>(
-                          builder: (context, tp, _) {
-                            final count = tp.availableCount;
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    const Icon(
-                                      Icons.school_outlined,
-                                      size: 18,
-                                      color: AppTheme.primaryColor,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text.rich(
-                                      TextSpan(
-                                        children: [
-                                          TextSpan(
-                                            text: count != null
-                                                ? '$count '
-                                                : '',
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 16,
-                                              color: AppTheme.primaryColor,
-                                            ),
-                                          ),
-                                          const TextSpan(
-                                            text: 'tuitions available now',
-                                            style: TextStyle(
-                                              fontSize: 14,
-                                              color: AppTheme.textSecondary,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-                                OutlinedButton.icon(
-                                  onPressed: () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) =>
-                                          const PublicTuitionsScreen(),
-                                    ),
-                                  ),
-                                  icon: const Icon(Icons.list_alt, size: 18),
-                                  label: const Text('View All Tuitions'),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: AppTheme.primaryColor,
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 14,
-                                    ),
-                                    side: const BorderSide(
-                                      color: AppTheme.primaryColor,
-                                      width: 1.5,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(30),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            );
-                          },
                         ),
                       ],
                     ),
                   ),
-                ),
-
-                const SizedBox(height: 24),
-                const Text(
-                  'Verified tutors • Trusted by guardians',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppTheme.textSecondary,
+                  const SizedBox(height: AppTheme.gapXl),
+                  const Center(child: Eyebrow('The Academy')),
+                  const SizedBox(height: AppTheme.gapMd),
+                  Text(
+                    'Hire the right tutor today',
+                    textAlign: TextAlign.center,
+                    style: textTheme.headlineMedium,
                   ),
-                ),
-              ],
+                  const SizedBox(height: AppTheme.gapSm),
+                  Text(
+                    'One-on-one lessons with verified tutors across Bangladesh.',
+                    textAlign: TextAlign.center,
+                    style: textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: AppTheme.gapXxl),
+
+                  // Role choices as two clear paths.
+                  _RoleTile(
+                    icon: Icons.search_rounded,
+                    title: 'Hire a Tutor',
+                    subtitle: 'Find a verified tutor near you',
+                    onTap: () => _go(const GuardianLoginScreen()),
+                  ),
+                  const SizedBox(height: AppTheme.gapMd),
+                  _RoleTile(
+                    icon: Icons.school_rounded,
+                    title: 'Become a Tutor',
+                    subtitle: 'Apply and get matched with students',
+                    onTap: () => _go(const RegisterScreen()),
+                  ),
+                  const SizedBox(height: AppTheme.gapXl),
+
+                  // Sign In (teacher login) — the primary action for returning
+                  // teachers.
+                  ElevatedButton(
+                    onPressed: () => _go(const LoginScreen()),
+                    child: const Text('Sign In'),
+                  ),
+
+                  const SizedBox(height: AppTheme.gapXl),
+                  const HairlineDivider(),
+                  const SizedBox(height: AppTheme.gapLg),
+
+                  // Available-tuition count + View All button. Works logged-out
+                  // so guardians/teachers can browse before signing in.
+                  Consumer<TuitionProvider>(
+                    builder: (context, tp, _) {
+                      final count = tp.availableCount;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(
+                                Icons.auto_awesome_rounded,
+                                size: 17,
+                                color: AppTheme.gold,
+                              ),
+                              const SizedBox(width: AppTheme.gapSm),
+                              Text.rich(
+                                TextSpan(
+                                  children: [
+                                    TextSpan(
+                                      text: count != null ? '$count ' : '',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 16,
+                                        color: AppTheme.forest,
+                                      ),
+                                    ),
+                                    const TextSpan(
+                                      text: 'tuitions available now',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        color: AppTheme.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: AppTheme.gapMd),
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                _go(const PublicTuitionsScreen()),
+                            icon: const Icon(Icons.list_alt_rounded, size: 18),
+                            label: const Text('View All Tuitions'),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+
+                  const SizedBox(height: AppTheme.gapXl),
+                  Text(
+                    'Verified tutors  •  Trusted by guardians',
+                    textAlign: TextAlign.center,
+                    style: textTheme.bodySmall?.copyWith(color: AppTheme.muted),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A single tappable role path on the welcome screen: icon chip, title,
+/// one-line description and a chevron.
+class _RoleTile extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _RoleTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return PremiumCard(
+      elevated: true,
+      onTap: onTap,
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: AppTheme.sageSoft,
+              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+            ),
+            child: Icon(icon, color: AppTheme.forest, size: 24),
+          ),
+          const SizedBox(width: AppTheme.gapLg),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: textTheme.titleMedium),
+                const SizedBox(height: 2),
+                Text(subtitle, style: textTheme.bodySmall),
+              ],
+            ),
+          ),
+          const Icon(Icons.arrow_forward_ios_rounded,
+              size: 15, color: AppTheme.muted),
+        ],
       ),
     );
   }

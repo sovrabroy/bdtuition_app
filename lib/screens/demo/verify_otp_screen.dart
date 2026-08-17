@@ -5,6 +5,7 @@ import '../../config/theme.dart';
 import '../../models/demo_class.dart';
 import '../../providers/demo_provider.dart';
 import '../../services/location_logger.dart';
+import '../../widgets/premium.dart';
 
 /// The teacher arrives at the guardian's home, the guardian reads out the OTP
 /// that was SMSed to their phone ~2 hours before the demo, and the teacher
@@ -117,39 +118,42 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppTheme.primaryColor.withOpacity(0.05),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppTheme.primaryColor.withOpacity(0.25)),
-            ),
+          const Eyebrow('OTP Verification'),
+          const SizedBox(height: AppTheme.gapSm),
+          Text(
+            'Confirm you are on site',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const SizedBox(height: AppTheme.gapLg),
+          PremiumCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(demo.guardianName,
                     style: const TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 4),
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.ink)),
+                const SizedBox(height: 6),
                 Row(
                   children: [
-                    const Icon(Icons.tag, size: 14, color: Colors.black45),
+                    const Icon(Icons.tag, size: 14, color: AppTheme.muted),
                     const SizedBox(width: 4),
                     Text(demo.tuitionCode,
                         style: const TextStyle(
-                            color: Colors.black54, fontSize: 13)),
+                            color: AppTheme.slate, fontSize: 13)),
                   ],
                 ),
                 const SizedBox(height: 4),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.place, size: 14, color: Colors.black45),
+                    const Icon(Icons.place, size: 14, color: AppTheme.muted),
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(demo.address,
                           style: const TextStyle(
-                              color: Colors.black54, fontSize: 13)),
+                              color: AppTheme.slate, fontSize: 13)),
                     ),
                   ],
                 ),
@@ -161,7 +165,7 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
             'Ask the guardian for the code that was sent to their phone, then '
             'enter it here. Your current location is captured automatically as '
             'proof you are at the guardian\'s home.',
-            style: TextStyle(color: Colors.black54, fontSize: 13),
+            style: TextStyle(color: AppTheme.slate, fontSize: 13, height: 1.4),
           ),
           const SizedBox(height: 16),
           TextField(
@@ -178,21 +182,11 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          SizedBox(
-            height: 50,
-            child: ElevatedButton.icon(
-              onPressed: _verifying ? null : _verify,
-              icon: _verifying
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Icon(Icons.verified),
-              label: const Text('Verify at Guardian\'s Home',
-                  style: TextStyle(fontSize: 16)),
-            ),
+          LoadingButton(
+            label: 'Verify at Guardian\'s Home',
+            loading: _verifying,
+            onPressed: _verify,
+            icon: Icons.verified,
           ),
           const SizedBox(height: 8),
           TextButton.icon(

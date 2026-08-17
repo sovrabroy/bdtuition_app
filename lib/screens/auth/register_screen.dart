@@ -221,31 +221,36 @@ class _RegisterScreenState extends State<RegisterScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontWeight: FontWeight.w500)),
+        Text(label,
+            style: const TextStyle(
+                fontWeight: FontWeight.w600, color: AppTheme.ink)),
         const SizedBox(height: 8),
         GestureDetector(
           onTap: () => _pickImage(field),
           child: Container(
-            height: 120,
+            height: 128,
             width: double.infinity,
             decoration: BoxDecoration(
-              color: Colors.grey[100],
-              border: Border.all(color: Colors.grey[300]!),
-              borderRadius: BorderRadius.circular(10),
+              color: file != null ? AppTheme.mist : AppTheme.sageSoft,
+              border: Border.all(color: AppTheme.line),
+              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
             ),
             child: file != null
                 ? ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
                     child: Image.file(file, fit: BoxFit.cover),
                   )
                 : Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(isSelfie ? Icons.camera_front : Icons.camera_alt,
-                          size: 36, color: Colors.grey),
-                      const SizedBox(height: 4),
+                      Icon(isSelfie ? Icons.camera_front : Icons.add_a_photo_outlined,
+                          size: 32, color: AppTheme.forest),
+                      const SizedBox(height: 8),
                       Text(isSelfie ? 'Tap to open front camera' : 'Tap to upload',
-                          style: const TextStyle(color: Colors.grey)),
+                          style: const TextStyle(
+                              color: AppTheme.slate,
+                              fontWeight: FontWeight.w500,
+                              fontSize: 13)),
                     ],
                   ),
           ),

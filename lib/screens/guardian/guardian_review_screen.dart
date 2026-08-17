@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/guardian_provider.dart';
+import '../../widgets/premium.dart';
 
 /// Guardian rates and reviews the teacher assigned to them.
 /// Submits to the backend (guardian_reviews, one per guardian+teacher).
@@ -66,45 +67,59 @@ class _GuardianReviewScreenState extends State<GuardianReviewScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              const SizedBox(height: 8),
+              Center(
+                child: Container(
+                  width: 72,
+                  height: 72,
+                  decoration: const BoxDecoration(
+                    color: AppTheme.sageSoft,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.workspace_premium_outlined,
+                      size: 34, color: AppTheme.forest),
+                ),
+              ),
+              const SizedBox(height: AppTheme.gapLg),
+              const Center(child: Eyebrow('Your Tutor')),
+              const SizedBox(height: AppTheme.gapSm),
               Text(
                 widget.teacherName,
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: Theme.of(context).textTheme.headlineSmall,
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: AppTheme.gapSm),
               const Text(
                 'How is your experience with this teacher?',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: AppTheme.textSecondary),
+                style: TextStyle(color: AppTheme.slate),
               ),
-              const SizedBox(height: 24),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: List.generate(5, (i) {
-                  final star = i + 1;
-                  return IconButton(
-                    iconSize: 40,
-                    icon: Icon(
-                      star <= _rating ? Icons.star : Icons.star_border,
-                      color: AppTheme.accentColor,
+              const SizedBox(height: AppTheme.gapXl),
+              PremiumCard(
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: List.generate(5, (i) {
+                        final star = i + 1;
+                        return IconButton(
+                          iconSize: 40,
+                          icon: Icon(
+                            star <= _rating
+                                ? Icons.star_rounded
+                                : Icons.star_border_rounded,
+                            color: AppTheme.accentColor,
+                          ),
+                          onPressed: () => setState(() => _rating = star),
+                        );
+                      }),
                     ),
-                    onPressed: () => setState(() => _rating = star),
-                  );
-                }),
-              ),
-              Center(
-                child: Text(
-                  _ratingLabel(_rating),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.primaryColor,
-                  ),
+                    const SizedBox(height: AppTheme.gapSm),
+                    Pill(_ratingLabel(_rating), tone: PillTone.gold),
+                  ],
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: AppTheme.gapXl),
               TextField(
                 controller: _commentCtrl,
                 maxLines: 5,
@@ -115,18 +130,11 @@ class _GuardianReviewScreenState extends State<GuardianReviewScreen> {
                 ),
               ),
               const SizedBox(height: 24),
-              ElevatedButton(
-                onPressed: _submitting ? null : _submit,
-                child: _submitting
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                          strokeWidth: 2,
-                        ),
-                      )
-                    : const Text('Submit Review'),
+              LoadingButton(
+                label: 'Submit Review',
+                loading: _submitting,
+                onPressed: _submit,
+                icon: Icons.check_rounded,
               ),
             ],
           ),

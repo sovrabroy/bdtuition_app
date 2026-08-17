@@ -4,6 +4,7 @@ import '../models/check_in.dart';
 import '../services/demo_storage.dart';
 import '../services/api_service.dart';
 import '../services/security_service.dart';
+import '../services/net/api_error.dart';
 
 /// Holds demo classes + check-ins and persists them via [DemoStorage].
 class DemoProvider with ChangeNotifier {
@@ -84,7 +85,7 @@ class DemoProvider with ChangeNotifier {
           'Could not schedule the demo.';
       return false;
     } catch (e) {
-      _lastError = 'Network error while scheduling. Please try again.';
+      _lastError = ApiErrorHandler.friendly(e);
       return false;
     }
   }
@@ -120,7 +121,9 @@ class DemoProvider with ChangeNotifier {
       }
       return data;
     } catch (e) {
-      final msg = e is String ? e : 'Verification failed. Please try again.';
+      // GPS/permission failures are thrown as a ready-to-show String; keep them
+      // verbatim. Everything else goes through the shared friendly handler.
+      final msg = e is String ? e : ApiErrorHandler.friendly(e);
       return {'success': false, 'message': msg};
     }
   }

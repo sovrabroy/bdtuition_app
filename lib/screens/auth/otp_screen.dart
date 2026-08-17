@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/auth_provider.dart';
+import '../../widgets/premium.dart';
 import '../dashboard/home_screen.dart';
 
 class OTPScreen extends StatefulWidget {
@@ -43,50 +44,73 @@ class _OTPScreenState extends State<OTPScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Verify Phone')),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: 40),
-            const Icon(Icons.sms, size: 64, color: AppTheme.primaryColor),
-            const SizedBox(height: 16),
-            Text(
-              'Verification code sent to\n${widget.phoneNumber}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 16),
-            ),
-            const SizedBox(height: 32),
-            TextFormField(
-              controller: _codeController,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 24, letterSpacing: 8),
-              decoration: const InputDecoration(labelText: 'Enter 6-digit code', counterText: ''),
-            ),
-            const SizedBox(height: 24),
-            Consumer<AuthProvider>(
-              builder: (context, auth, _) {
-                return ElevatedButton(
-                  onPressed: auth.isLoading ? null : _verify,
-                  child: auth.isLoading
-                      ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                      : const Text('Verify'),
-                );
-              },
-            ),
-            const SizedBox(height: 16),
-            TextButton(
-              onPressed: () {
-                Provider.of<AuthProvider>(context, listen: false);
-                // TODO: resend code
-              },
-              child: const Text('Resend Code'),
-            ),
-          ],
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppTheme.pagePadding),
+        child: FadeIn(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: AppTheme.gapXxl),
+              Center(
+                child: Container(
+                  width: 76,
+                  height: 76,
+                  decoration: const BoxDecoration(
+                    color: AppTheme.sageSoft,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.sms_outlined,
+                      size: 34, color: AppTheme.forest),
+                ),
+              ),
+              const SizedBox(height: AppTheme.gapXl),
+              const Center(child: Eyebrow('Verification')),
+              const SizedBox(height: AppTheme.gapMd),
+              Text(
+                'Enter your code',
+                textAlign: TextAlign.center,
+                style: textTheme.headlineSmall,
+              ),
+              const SizedBox(height: AppTheme.gapSm),
+              Text(
+                'We sent a 6-digit code to\n${widget.phoneNumber}',
+                textAlign: TextAlign.center,
+                style: textTheme.bodyMedium,
+              ),
+              const SizedBox(height: AppTheme.gapXxl),
+              TextFormField(
+                controller: _codeController,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: 8),
+                decoration: const InputDecoration(
+                    hintText: '••••••', counterText: ''),
+              ),
+              const SizedBox(height: AppTheme.gapXl),
+              Consumer<AuthProvider>(
+                builder: (context, auth, _) {
+                  return LoadingButton(
+                    label: 'Verify',
+                    loading: auth.isLoading,
+                    onPressed: _verify,
+                  );
+                },
+              ),
+              const SizedBox(height: AppTheme.gapMd),
+              TextButton(
+                onPressed: () {
+                  Provider.of<AuthProvider>(context, listen: false);
+                  // TODO: resend code
+                },
+                child: const Text('Resend Code'),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../config/theme.dart';
 import '../../providers/tuition_provider.dart';
+import '../../widgets/premium.dart';
 
 class TuitionDetailScreen extends StatefulWidget {
   final int tuitionId;
@@ -38,27 +39,29 @@ class _TuitionDetailScreenState extends State<TuitionDetailScreen> {
 
           final tuition = provider.selectedTuition;
           if (tuition == null) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.error_outline,
-                      size: 48, color: AppTheme.errorColor),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Failed to load tuition details',
-                    style: TextStyle(color: AppTheme.textSecondary),
-                  ),
-                  const SizedBox(height: 16),
-                  ElevatedButton(
-                    onPressed: () =>
+            return SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: MediaQuery.of(context).size.height * 0.7,
+                ),
+                child: Center(
+                  child: ErrorStateView(
+                    message: provider.error ??
+                        'We couldn\'t load this tuition. Please try again.',
+                    onRetry: () =>
                         provider.loadTuitionDetails(widget.tuitionId),
-                    child: const Text('Retry'),
                   ),
-                ],
+                ),
               ),
             );
           }
+
+          final headerLocation = [
+            _pick(tuition, ['area', 'location']),
+            _pick(tuition, ['city', 'district']),
+          ].where((s) => s.isNotEmpty).join(', ');
+          final headerSalary = _pick(tuition, ['salary', 'salary_amount']);
 
           return RefreshIndicator(
             onRefresh: () => provider.loadTuitionDetails(widget.tuitionId),
@@ -69,53 +72,83 @@ class _TuitionDetailScreenState extends State<TuitionDetailScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Tuition code header
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [AppTheme.primaryColor, AppTheme.secondaryColor],
+                  FadeIn(
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(AppTheme.gapXl),
+                      decoration: BoxDecoration(
+                        gradient: AppTheme.heroGradient,
+                        borderRadius:
+                            BorderRadius.circular(AppTheme.radiusXl),
+                        boxShadow: AppTheme.heroShadow,
                       ),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Column(
-                      children: [
-                        Text(
-                          tuition['tuition_code'] ?? '',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          '${tuition['area'] ?? ''}, ${tuition['city'] ?? ''}',
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 14,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white24,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            '৳${tuition['salary'] ?? '0'}/month',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
+                      child: Column(
+                        children: [
+                          Text(
+                            'TUITION CODE',
+                            style: TextStyle(
+                              color: Colors.white.withOpacity(0.7),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.6,
                             ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: AppTheme.gapXs),
+                          Text(
+                            tuition['tuition_code'] ?? '',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1,
+                            ),
+                          ),
+                          if (headerLocation.isNotEmpty) ...[
+                            const SizedBox(height: AppTheme.gapSm),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.location_on_outlined,
+                                    size: 16,
+                                    color: Colors.white.withOpacity(0.85)),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    headerLocation,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: Colors.white.withOpacity(0.85),
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: AppTheme.gapLg),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 9,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.16),
+                              borderRadius: BorderRadius.circular(30),
+                              border: Border.all(
+                                  color: Colors.white.withOpacity(0.25)),
+                            ),
+                            child: Text(
+                              '৳${headerSalary.isEmpty ? '0' : headerSalary}/month',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   const SizedBox(height: 20),
@@ -223,22 +256,23 @@ class _TuitionDetailScreenState extends State<TuitionDetailScreen> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: AppTheme.warningColor.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(12),
+                        color: AppTheme.goldSoft,
+                        borderRadius:
+                            BorderRadius.circular(AppTheme.radiusMd),
                         border: Border.all(
-                            color: AppTheme.warningColor.withOpacity(0.3)),
+                            color: AppTheme.accentColor.withOpacity(0.35)),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.people,
-                              color: AppTheme.warningColor, size: 20),
+                          const Icon(Icons.groups_outlined,
+                              color: AppTheme.goldDeep, size: 20),
                           const SizedBox(width: 8),
                           Text(
                             '${tuition['total_applicants']} teachers already applied',
                             style: const TextStyle(
-                              color: AppTheme.warningColor,
-                              fontWeight: FontWeight.w500,
+                              color: AppTheme.goldDeep,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ],
@@ -255,24 +289,27 @@ class _TuitionDetailScreenState extends State<TuitionDetailScreen> {
                   if (tuition['has_applied'] == true)
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(14),
+                      padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: AppTheme.warningColor.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(10),
+                        color: AppTheme.successColor.withOpacity(0.10),
+                        borderRadius:
+                            BorderRadius.circular(AppTheme.radiusMd),
+                        border: Border.all(
+                            color: AppTheme.successColor.withOpacity(0.30)),
                       ),
                       child: Column(
                         children: [
                           const Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(Icons.check_circle,
-                                  color: AppTheme.warningColor, size: 20),
+                              Icon(Icons.check_circle_rounded,
+                                  color: AppTheme.successColor, size: 20),
                               SizedBox(width: 8),
                               Text(
                                 'Already Applied',
                                 style: TextStyle(
-                                  color: AppTheme.warningColor,
-                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.successColor,
+                                  fontWeight: FontWeight.w700,
                                   fontSize: 16,
                                 ),
                               ),
@@ -293,8 +330,8 @@ class _TuitionDetailScreenState extends State<TuitionDetailScreen> {
                                   color: Colors.white,
                                   borderRadius: BorderRadius.circular(8),
                                   border: Border.all(
-                                      color:
-                                          AppTheme.warningColor.withOpacity(0.4)),
+                                      color: AppTheme.successColor
+                                          .withOpacity(0.4)),
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
@@ -331,10 +368,13 @@ class _TuitionDetailScreenState extends State<TuitionDetailScreen> {
                   else if (tuition['can_apply'] == false)
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 16, horizontal: 16),
                       decoration: BoxDecoration(
-                        color: Colors.grey[100],
-                        borderRadius: BorderRadius.circular(10),
+                        color: AppTheme.mist,
+                        borderRadius:
+                            BorderRadius.circular(AppTheme.radiusMd),
+                        border: Border.all(color: AppTheme.line),
                       ),
                       child: Text(
                         _pick(tuition, [
@@ -350,7 +390,7 @@ class _TuitionDetailScreenState extends State<TuitionDetailScreen> {
                             : 'Not eligible to apply',
                         textAlign: TextAlign.center,
                         style: const TextStyle(
-                          color: AppTheme.textSecondary,
+                          color: AppTheme.slate,
                           fontWeight: FontWeight.w500,
                           fontSize: 15,
                         ),
@@ -361,11 +401,12 @@ class _TuitionDetailScreenState extends State<TuitionDetailScreen> {
                       width: double.infinity,
                       child: ElevatedButton.icon(
                         onPressed: () => _showApplyDialog(tuition['id']),
-                        icon: const Icon(Icons.send),
+                        icon: const Icon(Icons.send_rounded),
                         label: const Text('Apply for this Tuition'),
                         style: ElevatedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          textStyle: const TextStyle(fontSize: 16),
+                          padding: const EdgeInsets.symmetric(vertical: 15),
+                          textStyle: const TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w700),
                         ),
                       ),
                     ),
@@ -430,7 +471,7 @@ class _TuitionDetailScreenState extends State<TuitionDetailScreen> {
               child: Text(
                 'Address',
                 style: TextStyle(
-                  color: AppTheme.textSecondary,
+                  color: AppTheme.slate,
                   fontSize: 13,
                 ),
               ),
@@ -583,24 +624,37 @@ class _SectionCard extends StatelessWidget {
     final visible = children.where((w) => w is! SizedBox).toList();
     if (visible.isEmpty) return const SizedBox.shrink();
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: AppTheme.textPrimary,
+    return PremiumCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 3,
+                height: 15,
+                decoration: BoxDecoration(
+                  color: AppTheme.accentColor,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-            ),
-            const Divider(height: 20),
-            ...visible,
-          ],
-        ),
+              const SizedBox(width: AppTheme.gapSm),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.ink,
+                  letterSpacing: 0.2,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppTheme.gapMd),
+          const HairlineDivider(),
+          const SizedBox(height: AppTheme.gapSm),
+          ...visible,
+        ],
       ),
     );
   }
@@ -615,7 +669,7 @@ class _DetailRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -624,7 +678,7 @@ class _DetailRow extends StatelessWidget {
             child: Text(
               label,
               style: const TextStyle(
-                color: AppTheme.textSecondary,
+                color: AppTheme.slate,
                 fontSize: 13,
               ),
             ),
@@ -633,8 +687,9 @@ class _DetailRow extends StatelessWidget {
             child: Text(
               value,
               style: const TextStyle(
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w600,
                 fontSize: 14,
+                color: AppTheme.ink,
               ),
             ),
           ),
@@ -683,74 +738,87 @@ class _ContactCard extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(top: 12),
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Contact',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textPrimary,
-                ),
-              ),
-              const Divider(height: 20),
-              if (instruction.isNotEmpty) ...[
-                Text(
-                  instruction,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppTheme.textSecondary,
+      child: PremiumCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 3,
+                  height: 15,
+                  decoration: BoxDecoration(
+                    color: AppTheme.accentColor,
+                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-                const SizedBox(height: 10),
-              ],
-              if (phone.isNotEmpty) ...[
-                Row(
-                  children: [
-                    const Icon(Icons.phone,
-                        size: 18, color: AppTheme.primaryColor),
-                    const SizedBox(width: 8),
-                    Text(
-                      phone,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () =>
-                            _launch(Uri.parse('tel:$digits')),
-                        icon: const Icon(Icons.call, size: 18),
-                        label: const Text('Call'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: () => _launch(Uri.parse(
-                            'https://wa.me/${digits.replaceAll('+', '')}')),
-                        icon: const Icon(Icons.chat, size: 18),
-                        label: const Text('WhatsApp'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF25D366),
-                        ),
-                      ),
-                    ),
-                  ],
+                const SizedBox(width: AppTheme.gapSm),
+                const Text(
+                  'Contact',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.ink,
+                    letterSpacing: 0.2,
+                  ),
                 ),
               ],
+            ),
+            const SizedBox(height: AppTheme.gapMd),
+            const HairlineDivider(),
+            const SizedBox(height: AppTheme.gapMd),
+            if (instruction.isNotEmpty) ...[
+              Text(
+                instruction,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppTheme.slate,
+                ),
+              ),
+              const SizedBox(height: 10),
             ],
-          ),
+            if (phone.isNotEmpty) ...[
+              Row(
+                children: [
+                  const Icon(Icons.phone_outlined,
+                      size: 18, color: AppTheme.primaryColor),
+                  const SizedBox(width: 8),
+                  Text(
+                    phone,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.ink,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _launch(Uri.parse('tel:$digits')),
+                      icon: const Icon(Icons.call, size: 18),
+                      label: const Text('Call'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () => _launch(Uri.parse(
+                          'https://wa.me/${digits.replaceAll('+', '')}')),
+                      icon: const Icon(Icons.chat, size: 18),
+                      label: const Text('WhatsApp'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF25D366),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
         ),
       ),
     );

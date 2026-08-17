@@ -8,6 +8,7 @@ import '../../models/check_in.dart';
 import '../../models/demo_class.dart';
 import '../../providers/demo_provider.dart';
 import '../../services/security_service.dart';
+import '../../widgets/premium.dart';
 
 class CheckInScreen extends StatefulWidget {
   final DemoClass demo;
@@ -149,29 +150,11 @@ class _CheckInScreenState extends State<CheckInScreen> {
   }
 
   Widget _errorView() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.location_off,
-                size: 56, color: AppTheme.errorColor),
-            const SizedBox(height: 16),
-            Text(
-              _error ?? 'Something went wrong',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.black54),
-            ),
-            const SizedBox(height: 20),
-            ElevatedButton.icon(
-              onPressed: _capture,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Retry'),
-            ),
-          ],
-        ),
-      ),
+    return ErrorStateView(
+      icon: Icons.location_off,
+      title: 'Location unavailable',
+      message: _error ?? 'Something went wrong',
+      onRetry: _capture,
     );
   }
 
@@ -184,24 +167,21 @@ class _CheckInScreenState extends State<CheckInScreen> {
       padding: const EdgeInsets.all(16),
       children: [
         // Demo target
-        Card(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.demo.guardianName,
-                  style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 4),
-                Text(widget.demo.address,
-                    style: const TextStyle(color: Colors.black54)),
-              ],
-            ),
+        PremiumCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.demo.guardianName,
+                style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.ink),
+              ),
+              const SizedBox(height: 4),
+              Text(widget.demo.address,
+                  style: const TextStyle(color: AppTheme.slate)),
+            ],
           ),
         ),
         const SizedBox(height: 16),
@@ -261,8 +241,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
           ),
 
         const SizedBox(height: 12),
-        const Text('Security Checks',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        const Eyebrow('Security Checks'),
         const SizedBox(height: 8),
         _checkTile('Mock / Fake GPS', report.isMockLocation),
         _checkTile('Rooted Device', report.isRooted),
@@ -270,8 +249,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
         _checkTile('Emulator (not real device)', !report.isRealDevice),
 
         const SizedBox(height: 20),
-        const Text('Selfie Verification (optional)',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        const Eyebrow('Selfie Verification (optional)'),
         const SizedBox(height: 8),
         if (_selfiePath != null)
           ClipRRect(
@@ -322,9 +300,9 @@ class _CheckInScreenState extends State<CheckInScreen> {
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: Colors.black45),
+          Icon(icon, size: 20, color: AppTheme.muted),
           const SizedBox(width: 10),
-          Text('$label:', style: const TextStyle(color: Colors.black54)),
+          Text('$label:', style: const TextStyle(color: AppTheme.slate)),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
@@ -332,7 +310,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
               textAlign: TextAlign.right,
               style: TextStyle(
                 fontWeight: FontWeight.w600,
-                color: highlight ? AppTheme.warningColor : Colors.black87,
+                color: highlight ? AppTheme.warningColor : AppTheme.ink,
               ),
             ),
           ),

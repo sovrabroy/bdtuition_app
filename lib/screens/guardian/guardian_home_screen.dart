@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../config/api_config.dart';
 import '../../config/theme.dart';
 import '../../providers/guardian_provider.dart';
+import '../../widgets/premium.dart';
 import '../auth/welcome_screen.dart';
 import 'guardian_apply_screen.dart';
 import 'guardian_review_screen.dart';
@@ -86,19 +87,15 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
               padding: const EdgeInsets.all(16),
               children: [
                 _greeting(guardian),
-                const SizedBox(height: 16),
-                const Text(
-                  'Your Assigned Teacher',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.textPrimary,
-                  ),
+                const SizedBox(height: AppTheme.gapXl),
+                const SectionHeader(
+                  eyebrow: 'Your Tutor',
+                  title: 'Assigned Teacher',
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: AppTheme.gapMd),
                 if (guardian.teachersLoading)
                   const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 40),
+                    padding: EdgeInsets.symmetric(vertical: 48),
                     child: Center(child: CircularProgressIndicator()),
                   )
                 else if (guardian.teachers.isEmpty)
@@ -114,31 +111,49 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
   }
 
   Widget _greeting(GuardianProvider guardian) {
-    final name = guardian.guardian?['name'] ?? 'Guardian';
-    return Card(
-      color: AppTheme.primaryColor,
-      child: Padding(
+    final name = (guardian.guardian?['name'] ?? 'Guardian').toString();
+    return FadeIn(
+      child: Container(
+        width: double.infinity,
         padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: AppTheme.heroGradient,
+          borderRadius: BorderRadius.circular(AppTheme.radiusXl),
+          boxShadow: AppTheme.heroShadow,
+        ),
         child: Row(
           children: [
-            const CircleAvatar(
-              radius: 26,
-              backgroundColor: Colors.white,
-              child: Icon(Icons.person, color: AppTheme.primaryColor, size: 30),
+            Container(
+              width: 54,
+              height: 54,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.16),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.person_outline,
+                  color: Colors.white, size: 28),
             ),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Welcome,',
-                      style: TextStyle(color: Colors.white70, fontSize: 13)),
+                  Text(
+                    'WELCOME',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.72),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
                   Text(
                     name,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
+                      fontSize: 21,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ],
@@ -151,27 +166,17 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
   }
 
   Widget _emptyState(GuardianProvider guardian) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          children: [
-            const Icon(Icons.search_off, size: 48, color: AppTheme.textSecondary),
-            const SizedBox(height: 12),
-            Text(
-              guardian.error ??
-                  'No teacher is assigned to your number yet.\n'
-                      'Once a tutor is appointed, they will appear here.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppTheme.textSecondary),
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: guardian.loadMyTeachers,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Refresh'),
-            ),
-          ],
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: EmptyState(
+        icon: Icons.person_search_outlined,
+        title: 'No tutor assigned yet',
+        message: guardian.error ??
+            'Once a tutor is appointed to your number, they will appear here.',
+        action: OutlinedButton.icon(
+          onPressed: guardian.loadMyTeachers,
+          icon: const Icon(Icons.refresh),
+          label: const Text('Refresh'),
         ),
       ),
     );
@@ -184,10 +189,9 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
     final name = teacher?['name'] ?? 'Teacher';
     final teacherId = teacher?['id'];
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: PremiumCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -195,10 +199,10 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
               children: [
                 CircleAvatar(
                   radius: 30,
-                  backgroundColor: AppTheme.backgroundColor,
+                  backgroundColor: AppTheme.sageSoft,
                   backgroundImage: photo != null ? NetworkImage(photo) : null,
                   child: photo == null
-                      ? const Icon(Icons.person, size: 30)
+                      ? const Icon(Icons.person, size: 30, color: AppTheme.forest)
                       : null,
                 ),
                 const SizedBox(width: 14),
@@ -210,16 +214,19 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                         name,
                         style: const TextStyle(
                           fontSize: 17,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.ink,
                         ),
                       ),
-                      if (teacher?['code'] != null)
+                      if (teacher?['code'] != null) ...[
+                        const SizedBox(height: 2),
                         Text('Code: ${teacher!['code']}',
                             style: const TextStyle(
-                                color: AppTheme.textSecondary, fontSize: 13)),
+                                color: AppTheme.slate, fontSize: 13)),
+                      ],
                       if (item['status'] != null)
                         Padding(
-                          padding: const EdgeInsets.only(top: 4),
+                          padding: const EdgeInsets.only(top: 6),
                           child: _statusChip(item['status'].toString()),
                         ),
                     ],
@@ -227,21 +234,25 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                 ),
               ],
             ),
-            const Divider(height: 24),
+            const SizedBox(height: AppTheme.gapMd),
+            const HairlineDivider(),
+            const SizedBox(height: AppTheme.gapSm),
             if (teacher?['phone'] != null)
-              _row(Icons.phone, 'Phone', teacher!['phone'].toString()),
+              _row(Icons.phone_outlined, 'Phone', teacher!['phone'].toString()),
             if (teacher?['university'] != null)
-              _row(Icons.school, 'University', teacher!['university'].toString()),
+              _row(Icons.school_outlined, 'University',
+                  teacher!['university'].toString()),
             if (teacher?['department'] != null)
-              _row(Icons.menu_book, 'Department',
+              _row(Icons.menu_book_outlined, 'Department',
                   teacher!['department'].toString()),
             if (tuition?['subjects'] != null)
-              _row(Icons.book, 'Subjects', tuition!['subjects'].toString()),
+              _row(Icons.book_outlined, 'Subjects',
+                  tuition!['subjects'].toString()),
             if (tuition?['class'] != null)
-              _row(Icons.grade, 'Class', tuition!['class'].toString()),
+              _row(Icons.grade_outlined, 'Class', tuition!['class'].toString()),
             if (tuition?['salary'] != null)
-              _row(Icons.payments, 'Salary', '৳${tuition!['salary']}'),
-            const SizedBox(height: 12),
+              _row(Icons.payments_outlined, 'Salary', '৳${tuition!['salary']}'),
+            const SizedBox(height: AppTheme.gapMd),
             Row(
               children: [
                 Expanded(
@@ -263,8 +274,11 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                                 ),
                               ),
                             ),
-                    icon: const Icon(Icons.star_outline),
-                    label: const Text('Review'),
+                    icon: const Icon(Icons.star_outline, size: 18),
+                    label: const Text('Review Your Tutor'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                    ),
                   ),
                 ),
               ],
@@ -296,16 +310,27 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
 
   Widget _row(IconData icon, String label, String value) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 18, color: AppTheme.primaryColor),
+          Icon(icon, size: 18, color: AppTheme.sage),
           const SizedBox(width: 10),
-          Text('$label: ',
+          Text('$label:  ',
               style: const TextStyle(
-                  fontWeight: FontWeight.w600, color: AppTheme.textSecondary)),
-          Expanded(child: Text(value)),
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.slate,
+                  fontSize: 13)),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(
+                color: AppTheme.ink,
+                fontWeight: FontWeight.w600,
+                fontSize: 14,
+              ),
+            ),
+          ),
         ],
       ),
     );

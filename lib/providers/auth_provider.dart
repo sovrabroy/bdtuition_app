@@ -6,6 +6,7 @@ import '../services/api_service.dart';
 import '../services/push_service.dart';
 import '../services/activity_service.dart';
 import '../services/social_auth_service.dart';
+import '../services/net/api_error.dart';
 
 class AuthProvider with ChangeNotifier {
   final ApiService _api = ApiService();
@@ -22,6 +23,16 @@ class AuthProvider with ChangeNotifier {
 
   AuthProvider() {
     _api.init();
+    // Drop back to the logged-out state automatically if any request comes
+    // back 401 (token expired / revoked). The token itself is already cleared
+    // inside ApiService; here we just clear the cached teacher + refresh the UI.
+    ApiService.onUnauthorized = _onUnauthorized;
+  }
+
+  void _onUnauthorized() {
+    if (_teacher == null) return;
+    _teacher = null;
+    notifyListeners();
   }
 
   Future<void> initialize() async {
@@ -275,22 +286,10 @@ class AuthProvider with ChangeNotifier {
     notifyListeners();
   }
 
-  String _getErrorMessage(dynamic e) {
-  print("ERROR: $e");
-
-  if (e is DioException) {
-    print("STATUS: ${e.response?.statusCode}");
-    print("BODY: ${e.response?.data}");
-
-    if (e.response?.data is Map &&
-        e.response!.data['message'] != null) {
-      return e.response!.data['message'];
-    }
-
-    return e.message ?? "Network Error";
-  }
-
-  return e.toString();
-}
+  /// Converts any thrown error into a clean, user-facing message. All the
+  /// message logic (offline / timeout / 4xx / 5xx / Laravel validation) lives
+  /// in [ApiErrorHandler] so every screen shows consistent, premium copy — and
+  /// no raw response body or token is ever printed to the log.
+  String _getErrorMessage(dynamic e) => ApiErrorHandler.friendly(e);
 }
 

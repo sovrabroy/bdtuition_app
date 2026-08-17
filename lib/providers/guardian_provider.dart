@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:dio/dio.dart';
 import '../services/guardian_api_service.dart';
+import '../services/net/api_error.dart';
 
 /// State for the guardian side: auth session + the guardian's assigned
 /// teachers, tutor requests, and reviews. Mirrors the teacher AuthProvider
@@ -27,6 +27,15 @@ class GuardianProvider with ChangeNotifier {
 
   GuardianProvider() {
     _api.init();
+    // If the guardian's token expires, drop back to the logged-out state.
+    GuardianApiService.onUnauthorized = _onUnauthorized;
+  }
+
+  void _onUnauthorized() {
+    if (_guardian == null) return;
+    _guardian = null;
+    _teachers = [];
+    notifyListeners();
   }
 
   Future<void> initialize() async {
@@ -142,13 +151,7 @@ class GuardianProvider with ChangeNotifier {
     notifyListeners();
   }
 
-  String _errorMessage(dynamic e) {
-    if (e is DioException) {
-      if (e.response?.data is Map && e.response!.data['message'] != null) {
-        return e.response!.data['message'];
-      }
-      return e.message ?? 'Network error';
-    }
-    return e.toString();
-  }
+  /// Uses the shared [ApiErrorHandler] so guardian-side errors read exactly like
+  /// the teacher side (offline / timeout / validation) — no raw dumps leak out.
+  String _errorMessage(dynamic e) => ApiErrorHandler.friendly(e);
 }

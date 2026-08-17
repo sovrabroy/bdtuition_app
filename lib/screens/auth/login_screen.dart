@@ -7,6 +7,7 @@ import '../dashboard/home_screen.dart';
 import 'register_screen.dart';
 import 'forgot_password_screen.dart';
 import '../../widgets/social_login_buttons.dart';
+import '../../widgets/premium.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -112,21 +113,18 @@ class _LoginScreenState extends State<LoginScreen> {
                 // Brand logo
                 Image.asset('assets/logo.png', height: 66, fit: BoxFit.contain),
                 const SizedBox(height: 28),
-                const Text(
+                const Center(child: Eyebrow('Teacher Panel')),
+                const SizedBox(height: 12),
+                Text(
                   'Welcome back',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.4,
-                    color: AppTheme.ink,
-                  ),
+                  style: Theme.of(context).textTheme.headlineMedium,
                 ),
                 const SizedBox(height: 6),
-                const Text(
+                Text(
                   'Sign in to your teacher account',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 14, color: AppTheme.textSecondary),
+                  style: Theme.of(context).textTheme.bodyMedium,
                 ),
                 const SizedBox(height: 36),
 
@@ -196,15 +194,10 @@ class _LoginScreenState extends State<LoginScreen> {
                 // Login Button
                 Consumer<AuthProvider>(
                   builder: (context, auth, _) {
-                    return ElevatedButton(
-                      onPressed: auth.isLoading ? null : _handleLogin,
-                      child: auth.isLoading
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                            )
-                          : const Text('Login'),
+                    return LoadingButton(
+                      label: 'Login',
+                      loading: auth.isLoading,
+                      onPressed: _handleLogin,
                     );
                   },
                 ),

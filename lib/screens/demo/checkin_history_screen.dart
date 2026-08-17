@@ -6,6 +6,7 @@ import '../../config/theme.dart';
 import '../../models/check_in.dart';
 import '../../models/demo_class.dart';
 import '../../providers/demo_provider.dart';
+import '../../widgets/premium.dart';
 
 /// Attendance log / check-in history across all demos, with fraud flags.
 class CheckInHistoryScreen extends StatelessWidget {
@@ -27,16 +28,11 @@ class CheckInHistoryScreen extends StatelessWidget {
           entries.sort((a, b) => b.value.time.compareTo(a.value.time));
 
           if (entries.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'No check-ins recorded yet.\n'
-                  'Check-ins appear here with GPS & fraud details.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.black45),
-                ),
-              ),
+            return const EmptyState(
+              icon: Icons.fact_check_outlined,
+              title: 'No check-ins yet',
+              message:
+                  'Check-ins appear here with GPS and device-integrity details.',
             );
           }
 
@@ -70,12 +66,12 @@ class CheckInHistoryScreen extends StatelessWidget {
             child: _summaryItem(
                 'Total', total.toString(), AppTheme.primaryColor),
           ),
-          Container(width: 1, height: 34, color: Colors.black12),
+          Container(width: 1, height: 34, color: AppTheme.line),
           Expanded(
             child: _summaryItem('Genuine', (total - flagged).toString(),
                 AppTheme.successColor),
           ),
-          Container(width: 1, height: 34, color: Colors.black12),
+          Container(width: 1, height: 34, color: AppTheme.line),
           Expanded(
             child:
                 _summaryItem('Flagged', flagged.toString(), AppTheme.errorColor),
@@ -91,11 +87,11 @@ class CheckInHistoryScreen extends StatelessWidget {
         Text(
           value,
           style: TextStyle(
-              fontSize: 20, fontWeight: FontWeight.bold, color: color),
+              fontSize: 20, fontWeight: FontWeight.w800, color: color),
         ),
         const SizedBox(height: 2),
         Text(label,
-            style: const TextStyle(fontSize: 12, color: Colors.black54)),
+            style: const TextStyle(fontSize: 12, color: AppTheme.slate)),
       ],
     );
   }
@@ -109,7 +105,7 @@ class CheckInHistoryScreen extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
         side: BorderSide(color: borderColor.withOpacity(0.35)),
       ),
       child: Padding(
@@ -129,7 +125,9 @@ class CheckInHistoryScreen extends StatelessWidget {
                   child: Text(
                     demo.guardianName,
                     style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 15),
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                        color: AppTheme.ink),
                   ),
                 ),
                 Text(
@@ -223,12 +221,12 @@ class CheckInHistoryScreen extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 15, color: Colors.black45),
+          Icon(icon, size: 15, color: AppTheme.muted),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(color: Colors.black54, fontSize: 13),
+              style: const TextStyle(color: AppTheme.slate, fontSize: 13),
             ),
           ),
         ],

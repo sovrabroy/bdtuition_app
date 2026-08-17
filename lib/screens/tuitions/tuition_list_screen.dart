@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/tuition_provider.dart';
+import '../../widgets/premium.dart';
 import 'tuition_detail_screen.dart';
 
 class TuitionListScreen extends StatefulWidget {
@@ -47,8 +48,9 @@ class _TuitionListScreenState extends State<TuitionListScreen> {
   void _showFilterSheet() {
     final provider = Provider.of<TuitionProvider>(context, listen: false);
     String? tempCity = provider.selectedCity;
-    List<String> tempAreas = List.from(provider.selectedAreas);
     String? tempGender = provider.selectedGender;
+    final areaController =
+        TextEditingController(text: provider.areaSearch ?? '');
 
     showModalBottomSheet(
       context: context,
@@ -84,7 +86,7 @@ class _TuitionListScreenState extends State<TuitionListScreen> {
                             onPressed: () {
                               setModalState(() {
                                 tempCity = null;
-                                tempAreas = [];
+                                areaController.clear();
                                 tempGender = null;
                               });
                             },
@@ -118,11 +120,7 @@ class _TuitionListScreenState extends State<TuitionListScreen> {
                               onSelected: (val) {
                                 setModalState(() {
                                   tempCity = val ? city : null;
-                                  tempAreas = [];
                                 });
-                                if (val) {
-                                  tp.loadAreas(city);
-                                }
                               },
                             );
                           }).toList(),
@@ -130,51 +128,35 @@ class _TuitionListScreenState extends State<TuitionListScreen> {
                       ),
                       const SizedBox(height: 16),
 
-                      // Area selection
-                      Consumer<TuitionProvider>(
-                        builder: (_, tp, __) {
-                          if (tempCity == null || tp.areas.isEmpty) {
-                            return const SizedBox.shrink();
-                          }
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Area',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 15,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: tp.areas.map((area) {
-                                  final selected = tempAreas.contains(area);
-                                  return FilterChip(
-                                    label: Text(area),
-                                    selected: selected,
-                                    selectedColor:
-                                        AppTheme.primaryColor.withOpacity(0.2),
-                                    checkmarkColor: AppTheme.primaryColor,
-                                    onSelected: (val) {
-                                      setModalState(() {
-                                        if (val) {
-                                          tempAreas.add(area);
-                                        } else {
-                                          tempAreas.remove(area);
-                                        }
-                                      });
-                                    },
-                                  );
-                                }).toList(),
-                              ),
-                              const SizedBox(height: 16),
-                            ],
-                          );
-                        },
+                      // Area / Address search (free-text). Mirrors the website's
+                      // "Tuition Address" field: type any part of the area or
+                      // address (e.g. "badda") and the backend LIKE-searches it,
+                      // so every dirty label variant is matched instead of
+                      // needing an exact pick.
+                      const Text(
+                        'Area / Address',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 15,
+                        ),
                       ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: areaController,
+                        textInputAction: TextInputAction.search,
+                        decoration: const InputDecoration(
+                          hintText: 'e.g. Badda, Uttara, Rampura…',
+                          prefixIcon:
+                              Icon(Icons.location_on_outlined, size: 20),
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
 
                       // Gender filter
                       const Text(
@@ -188,7 +170,12 @@ class _TuitionListScreenState extends State<TuitionListScreen> {
                       Wrap(
                         spacing: 8,
                         children: ['Male', 'Female', 'Any'].map((g) {
-                          final selected = tempGender == g;
+                          // "Any" means no gender filter (null). Show it as
+                          // selected whenever no specific gender is chosen, and
+                          // never send 'Any' to the backend — it can't match it.
+                          final isAny = g == 'Any';
+                          final selected =
+                              isAny ? tempGender == null : tempGender == g;
                           return ChoiceChip(
                             label: Text(g),
                             selected: selected,
@@ -196,7 +183,7 @@ class _TuitionListScreenState extends State<TuitionListScreen> {
                                 AppTheme.primaryColor.withOpacity(0.2),
                             onSelected: (val) {
                               setModalState(() {
-                                tempGender = val ? g : null;
+                                tempGender = isAny ? null : (val ? g : null);
                               });
                             },
                           );
@@ -211,7 +198,7 @@ class _TuitionListScreenState extends State<TuitionListScreen> {
                           onPressed: () {
                             provider.setFilters(
                               city: tempCity,
-                              areas: tempAreas,
+                              area: areaController.text,
                               gender: tempGender,
                             );
                             provider.loadTuitions(refresh: true);
@@ -228,14 +215,14 @@ class _TuitionListScreenState extends State<TuitionListScreen> {
           },
         );
       },
-    );
+    ).whenComplete(() => areaController.dispose());
   }
 
   void _searchByCode(String code) {
     final provider = Provider.of<TuitionProvider>(context, listen: false);
     provider.setFilters(
       city: provider.selectedCity,
-      areas: provider.selectedAreas,
+      area: provider.areaSearch,
       gender: provider.selectedGender,
       code: code.isNotEmpty ? code : null,
     );
@@ -305,7 +292,7 @@ class _TuitionListScreenState extends State<TuitionListScreen> {
         Consumer<TuitionProvider>(
           builder: (_, provider, __) {
             final hasFilters = provider.selectedCity != null ||
-                provider.selectedAreas.isNotEmpty ||
+                (provider.areaSearch ?? '').isNotEmpty ||
                 provider.selectedGender != null;
             if (!hasFilters) return const SizedBox.shrink();
             return Container(
@@ -325,6 +312,7 @@ class _TuitionListScreenState extends State<TuitionListScreen> {
                       deleteIcon: const Icon(Icons.close, size: 16),
                       onDeleted: () {
                         provider.setFilters(
+                          area: provider.areaSearch,
                           gender: provider.selectedGender,
                         );
                         provider.loadTuitions(refresh: true);
@@ -332,16 +320,16 @@ class _TuitionListScreenState extends State<TuitionListScreen> {
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       visualDensity: VisualDensity.compact,
                     ),
-                  ...provider.selectedAreas.map(
-                    (a) => Chip(
-                      label: Text(a, style: const TextStyle(fontSize: 12)),
+                  if ((provider.areaSearch ?? '').isNotEmpty)
+                    Chip(
+                      label: Text(
+                        provider.areaSearch!,
+                        style: const TextStyle(fontSize: 12),
+                      ),
                       deleteIcon: const Icon(Icons.close, size: 16),
                       onDeleted: () {
-                        final areas = List<String>.from(provider.selectedAreas)
-                          ..remove(a);
                         provider.setFilters(
                           city: provider.selectedCity,
-                          areas: areas,
                           gender: provider.selectedGender,
                         );
                         provider.loadTuitions(refresh: true);
@@ -349,7 +337,6 @@ class _TuitionListScreenState extends State<TuitionListScreen> {
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       visualDensity: VisualDensity.compact,
                     ),
-                  ),
                   if (provider.selectedGender != null)
                     Chip(
                       label: Text(
@@ -360,7 +347,7 @@ class _TuitionListScreenState extends State<TuitionListScreen> {
                       onDeleted: () {
                         provider.setFilters(
                           city: provider.selectedCity,
-                          areas: provider.selectedAreas,
+                          area: provider.areaSearch,
                         );
                         provider.loadTuitions(refresh: true);
                       },
@@ -382,52 +369,25 @@ class _TuitionListScreenState extends State<TuitionListScreen> {
               }
 
               if (provider.error != null && provider.tuitions.isEmpty) {
-                return Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.error_outline,
-                          size: 48, color: AppTheme.errorColor),
-                      const SizedBox(height: 12),
-                      Text(provider.error!,
-                          style:
-                              const TextStyle(color: AppTheme.textSecondary)),
-                      const SizedBox(height: 16),
-                      ElevatedButton(
-                        onPressed: () =>
-                            provider.loadTuitions(refresh: true),
-                        child: const Text('Retry'),
-                      ),
-                    ],
-                  ),
+                return ErrorStateView(
+                  message: provider.error!,
+                  onRetry: () => provider.loadTuitions(refresh: true),
                 );
               }
 
               if (provider.tuitions.isEmpty) {
-                return Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.search_off,
-                          size: 64, color: Colors.grey[400]),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'No tuitions found',
-                        style: TextStyle(
-                          fontSize: 16,
-                          color: AppTheme.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      TextButton(
-                        onPressed: () {
-                          _searchController.clear();
-                          provider.clearFilters();
-                          provider.loadTuitions(refresh: true);
-                        },
-                        child: const Text('Clear filters'),
-                      ),
-                    ],
+                return EmptyState(
+                  icon: Icons.search_off_rounded,
+                  title: 'No tuitions found',
+                  message:
+                      'Try widening your filters or clearing them to see everything available.',
+                  action: OutlinedButton(
+                    onPressed: () {
+                      _searchController.clear();
+                      provider.clearFilters();
+                      provider.loadTuitions(refresh: true);
+                    },
+                    child: const Text('Clear filters'),
                   ),
                 );
               }
@@ -543,109 +503,121 @@ class _TuitionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final code = (tuition['tuition_code'] ?? '').toString();
+    final area = (tuition['area'] ?? '').toString();
+    final city = (tuition['city'] ?? '').toString();
+    final location = [area, city].where((s) => s.isNotEmpty).join(', ');
     return Card(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 12),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Header row
+              // Header row: code + salary.
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: AppTheme.primaryColor.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      tuition['tuition_code'] ?? '',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.primaryColor,
-                        fontSize: 13,
+                  if (code.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: AppTheme.sageSoft,
+                        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                      ),
+                      child: Text(
+                        code,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.forest,
+                          fontSize: 12.5,
+                          letterSpacing: 0.4,
+                        ),
                       ),
                     ),
-                  ),
                   Text(
-                    '৳${tuition['salary'] ?? '0'}/mo',
+                    '৳${tuition['salary'] ?? '0'}',
                     style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                      color: AppTheme.successColor,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 17,
+                      letterSpacing: -0.3,
+                      color: AppTheme.forest,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
 
               // Location
-              Row(
-                children: [
-                  const Icon(Icons.location_on,
-                      size: 16, color: AppTheme.textSecondary),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      '${tuition['area'] ?? ''}, ${tuition['city'] ?? ''}',
-                      style: const TextStyle(
-                        color: AppTheme.textSecondary,
-                        fontSize: 13,
+              if (location.isNotEmpty)
+                Row(
+                  children: [
+                    const Icon(Icons.location_on_outlined,
+                        size: 16, color: AppTheme.slate),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        location,
+                        style: textTheme.bodyMedium,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
+                  ],
+                ),
+              const SizedBox(height: 10),
 
               // Details row
               Wrap(
-                spacing: 12,
-                runSpacing: 6,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
+                  _DetailChip(icon: Icons.class_outlined, text: tuition['class'] ?? ''),
+                  _DetailChip(icon: Icons.language_rounded, text: tuition['medium'] ?? ''),
+                  _DetailChip(icon: Icons.person_outline, text: tuition['prefered_gender'] ?? ''),
                   _DetailChip(
-                    icon: Icons.class_,
-                    text: tuition['class'] ?? '',
-                  ),
-                  _DetailChip(
-                    icon: Icons.language,
-                    text: tuition['medium'] ?? '',
-                  ),
-                  _DetailChip(
-                    icon: Icons.person,
-                    text: tuition['prefered_gender'] ?? '',
-                  ),
-                  _DetailChip(
-                    icon: Icons.calendar_today,
-                    text: '${tuition['day_per_week'] ?? ''} days/wk',
+                    icon: Icons.calendar_today_rounded,
+                    text: (tuition['day_per_week'] ?? '')
+                            .toString()
+                            .trim()
+                            .isEmpty
+                        ? ''
+                        : '${tuition['day_per_week']} days/wk',
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 14),
 
-              // Apply button
+              // Apply button / applied state.
               if (tuition['has_applied'] == true)
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
                   decoration: BoxDecoration(
-                    color: AppTheme.warningColor.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(8),
+                    color: AppTheme.successColor.withOpacity(0.10),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
                   ),
-                  child: const Text(
-                    'Already Applied',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: AppTheme.warningColor,
-                      fontWeight: FontWeight.w500,
-                      fontSize: 13,
-                    ),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.check_circle_rounded,
+                          size: 17, color: AppTheme.successColor),
+                      SizedBox(width: 6),
+                      Text(
+                        'Already Applied',
+                        style: TextStyle(
+                          color: AppTheme.successColor,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
                   ),
                 )
               else if (onApply != null)
@@ -653,10 +625,10 @@ class _TuitionCard extends StatelessWidget {
                   width: double.infinity,
                   child: ElevatedButton.icon(
                     onPressed: onApply,
-                    icon: const Icon(Icons.send, size: 18),
+                    icon: const Icon(Icons.send_rounded, size: 18),
                     label: const Text('Apply Now'),
                     style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      minimumSize: const Size(0, 46),
                     ),
                   ),
                 ),
@@ -676,16 +648,25 @@ class _DetailChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 14, color: AppTheme.textSecondary),
-        const SizedBox(width: 3),
-        Text(
-          text,
-          style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-        ),
-      ],
+    if (text.trim().isEmpty) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: AppTheme.mist,
+        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: AppTheme.slate),
+          const SizedBox(width: 5),
+          Text(
+            text,
+            style: const TextStyle(
+                fontSize: 12, color: AppTheme.ink, fontWeight: FontWeight.w500),
+          ),
+        ],
+      ),
     );
   }
 }

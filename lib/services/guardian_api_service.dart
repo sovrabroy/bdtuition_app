@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
+import 'net/dio_interceptors.dart';
 
 /// Network layer for the guardian side.
 ///
@@ -15,11 +16,26 @@ class GuardianApiService {
 
   static const _tokenKey = 'guardian_auth_token';
 
-  late Dio _dio;
+  /// Optional app-wide hook fired on a 401 from the guardian API (session
+  /// expired). Kept as a plain callback so the service stays UI-agnostic.
+  static void Function()? onUnauthorized;
+
+  Dio? _dioInstance;
+  bool _initialised = false;
   String? _token;
 
+  /// Lazily-built HTTP client — safe even if [init] was never called first.
+  Dio get _dio {
+    if (!_initialised) init();
+    return _dioInstance!;
+  }
+
+  /// Builds the Dio client + interceptors. Idempotent (safe to call twice).
   void init() {
-    _dio = Dio(BaseOptions(
+    if (_initialised) return;
+    _initialised = true;
+
+    final dio = Dio(BaseOptions(
       baseUrl: ApiConfig.baseUrl,
       connectTimeout: const Duration(seconds: 30),
       receiveTimeout: const Duration(seconds: 30),
@@ -29,7 +45,7 @@ class GuardianApiService {
       },
     ));
 
-    _dio.interceptors.add(InterceptorsWrapper(
+    dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) {
         if (_token != null) {
           options.headers['Authorization'] = 'Bearer $_token';
@@ -39,10 +55,16 @@ class GuardianApiService {
       onError: (error, handler) {
         if (error.response?.statusCode == 401) {
           clearToken();
+          onUnauthorized?.call();
         }
         return handler.next(error);
       },
     ));
+
+    dio.interceptors.add(RetryInterceptor(dio));
+    dio.interceptors.add(AppLogInterceptor());
+
+    _dioInstance = dio;
   }
 
   Future<void> loadToken() async {

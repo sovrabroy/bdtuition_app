@@ -8,6 +8,7 @@ import '../../providers/demo_provider.dart';
 import '../../providers/teacher_provider.dart';
 import '../../services/security_service.dart';
 import '../../services/api_service.dart';
+import '../../widgets/premium.dart';
 
 class AddDemoScreen extends StatefulWidget {
   const AddDemoScreen({super.key});
@@ -487,31 +488,29 @@ class _AddDemoScreenState extends State<AddDemoScreen> {
             const SizedBox(height: 14),
             ListTile(
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-                side: const BorderSide(color: Colors.black26),
+                borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                side: const BorderSide(color: AppTheme.line),
               ),
-              leading: const Icon(Icons.schedule),
+              leading: const Icon(Icons.schedule, color: AppTheme.forest),
               title: const Text('Scheduled At'),
               subtitle: Text(dateLabel),
-              trailing: const Icon(Icons.edit),
+              trailing: const Icon(Icons.edit, color: AppTheme.slate),
               onTap: _pickDateTime,
             ),
             const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.black26),
-              ),
+            PremiumCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.my_location, size: 20),
+                      const Icon(Icons.my_location,
+                          size: 20, color: AppTheme.forest),
                       const SizedBox(width: 8),
                       const Text('Your Location',
-                          style: TextStyle(fontWeight: FontWeight.w600)),
+                          style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.ink)),
                     ],
                   ),
                   const SizedBox(height: 4),
@@ -521,7 +520,7 @@ class _AddDemoScreenState extends State<AddDemoScreen> {
                         : 'Pin where you are now so the route to the guardian '
                             'starts from your exact spot.',
                     style: const TextStyle(
-                        color: Colors.black54, fontSize: 13),
+                        color: AppTheme.slate, fontSize: 13),
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
@@ -544,28 +543,25 @@ class _AddDemoScreenState extends State<AddDemoScreen> {
             const SizedBox(height: 14),
 
             // ---- Route & distance via Google Maps ----
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.black26),
-              ),
+            PremiumCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Row(
                     children: [
-                      Icon(Icons.directions, size: 20),
+                      Icon(Icons.directions, size: 20, color: AppTheme.forest),
                       SizedBox(width: 8),
                       Text('Route to Guardian',
-                          style: TextStyle(fontWeight: FontWeight.w600)),
+                          style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.ink)),
                     ],
                   ),
                   const SizedBox(height: 4),
                   const Text(
                     'Opens Google Maps with the full route and real travel '
                     'distance from your pinned location to the guardian address.',
-                    style: TextStyle(color: Colors.black54, fontSize: 13),
+                    style: TextStyle(color: AppTheme.slate, fontSize: 13),
                   ),
                   const SizedBox(height: 8),
                   SizedBox(
@@ -580,13 +576,11 @@ class _AddDemoScreenState extends State<AddDemoScreen> {
               ),
             ),
             const SizedBox(height: 24),
-            SizedBox(
-              height: 50,
-              child: ElevatedButton.icon(
-                onPressed: _saving ? null : _save,
-                icon: const Icon(Icons.save),
-                label: const Text('Save Demo', style: TextStyle(fontSize: 16)),
-              ),
+            LoadingButton(
+              label: 'Save Demo',
+              loading: _saving,
+              onPressed: _save,
+              icon: Icons.save,
             ),
           ],
         ),
@@ -656,7 +650,7 @@ class _ApprovedCodeDropdown extends StatelessWidget {
             const Text(
               'No approved tuitions yet. Once the admin approves your '
               'application, its code will appear here.',
-              style: TextStyle(color: Colors.black54, fontSize: 13),
+              style: TextStyle(color: AppTheme.slate, fontSize: 13),
             )
           else
             DropdownButtonFormField<String>(

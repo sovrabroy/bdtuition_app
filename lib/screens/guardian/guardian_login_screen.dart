@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/guardian_provider.dart';
+import '../../widgets/premium.dart';
 import 'guardian_signup_screen.dart';
 import 'guardian_home_screen.dart';
 
@@ -59,99 +60,98 @@ class _GuardianLoginScreenState extends State<GuardianLoginScreen> {
           padding: const EdgeInsets.all(24),
           child: Form(
             key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const SizedBox(height: 24),
-                const Icon(Icons.family_restroom,
-                    size: 60, color: AppTheme.primaryColor),
-                const SizedBox(height: 16),
-                const Text(
-                  'Welcome, Guardian',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.primaryColor,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Sign in to view your assigned tutor',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 36),
-
-                TextFormField(
-                  controller: _loginCtrl,
-                  keyboardType: TextInputType.text,
-                  decoration: const InputDecoration(
-                    labelText: 'Phone Number or Email',
-                    prefixIcon: Icon(Icons.person_outline),
-                    hintText: '01XXXXXXXXX',
-                  ),
-                  validator: (v) =>
-                      v == null || v.isEmpty ? 'Required' : null,
-                ),
-                const SizedBox(height: 16),
-
-                TextFormField(
-                  controller: _passwordCtrl,
-                  obscureText: _obscure,
-                  decoration: InputDecoration(
-                    labelText: 'Password',
-                    prefixIcon: const Icon(Icons.lock_outline),
-                    suffixIcon: IconButton(
-                      icon: Icon(_obscure
-                          ? Icons.visibility_off
-                          : Icons.visibility),
-                      onPressed: () => setState(() => _obscure = !_obscure),
-                    ),
-                  ),
-                  validator: (v) =>
-                      v == null || v.isEmpty ? 'Required' : null,
-                ),
-                const SizedBox(height: 24),
-
-                Consumer<GuardianProvider>(
-                  builder: (context, guardian, _) {
-                    return ElevatedButton(
-                      onPressed: guardian.isLoading ? null : _handleLogin,
-                      child: guardian.isLoading
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : const Text('Sign In'),
-                    );
-                  },
-                ),
-                const SizedBox(height: 24),
-
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Text("Don't have an account? "),
-                    TextButton(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const GuardianSignupScreen(),
-                        ),
+            child: FadeIn(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 24),
+                  Center(
+                    child: Container(
+                      width: 76,
+                      height: 76,
+                      decoration: const BoxDecoration(
+                        color: AppTheme.sageSoft,
+                        shape: BoxShape.circle,
                       ),
-                      child: const Text('Sign Up as Guardian'),
+                      child: const Icon(Icons.family_restroom_rounded,
+                          size: 36, color: AppTheme.forest),
                     ),
-                  ],
-                ),
-              ],
+                  ),
+                  const SizedBox(height: AppTheme.gapXl),
+                  const Center(child: Eyebrow('For Guardians')),
+                  const SizedBox(height: AppTheme.gapMd),
+                  Text(
+                    'Welcome back',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.headlineMedium,
+                  ),
+                  const SizedBox(height: AppTheme.gapSm),
+                  Text(
+                    'Sign in to view your assigned tutor',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 36),
+
+                  TextFormField(
+                    controller: _loginCtrl,
+                    keyboardType: TextInputType.text,
+                    decoration: const InputDecoration(
+                      labelText: 'Phone Number or Email',
+                      prefixIcon: Icon(Icons.person_outline),
+                      hintText: '01XXXXXXXXX',
+                    ),
+                    validator: (v) =>
+                        v == null || v.isEmpty ? 'Required' : null,
+                  ),
+                  const SizedBox(height: 16),
+
+                  TextFormField(
+                    controller: _passwordCtrl,
+                    obscureText: _obscure,
+                    decoration: InputDecoration(
+                      labelText: 'Password',
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      suffixIcon: IconButton(
+                        icon: Icon(_obscure
+                            ? Icons.visibility_off
+                            : Icons.visibility),
+                        onPressed: () => setState(() => _obscure = !_obscure),
+                      ),
+                    ),
+                    validator: (v) =>
+                        v == null || v.isEmpty ? 'Required' : null,
+                  ),
+                  const SizedBox(height: 24),
+
+                  Consumer<GuardianProvider>(
+                    builder: (context, guardian, _) {
+                      return LoadingButton(
+                        label: 'Sign In',
+                        loading: guardian.isLoading,
+                        onPressed: _handleLogin,
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 24),
+
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Text("Don't have an account? "),
+                      TextButton(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const GuardianSignupScreen(),
+                          ),
+                        ),
+                        child: const Text('Sign Up as Guardian'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),

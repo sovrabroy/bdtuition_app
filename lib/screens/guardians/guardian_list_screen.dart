@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/teacher_provider.dart';
+import '../../widgets/premium.dart';
 
 class GuardianListScreen extends StatefulWidget {
   const GuardianListScreen({super.key});
@@ -36,33 +37,56 @@ class _GuardianListScreenState extends State<GuardianListScreen> {
             return Container(
               width: double.infinity,
               margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [AppTheme.primaryColor, AppTheme.secondaryColor],
-                ),
-                borderRadius: BorderRadius.circular(12),
+                gradient: AppTheme.heroGradient,
+                borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                boxShadow: AppTheme.heroShadow,
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.school, color: Colors.white, size: 28),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Text(
-                      'Active Tuitions',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.16),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(Icons.school_outlined,
+                        color: Colors.white, size: 24),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'ACTIVE TUITIONS',
+                          style: TextStyle(
+                            color: Colors.white.withOpacity(0.72),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        const Text(
+                          'Your assigned students',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   Text(
                     '$active',
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ],
@@ -83,51 +107,17 @@ class _GuardianListScreenState extends State<GuardianListScreen> {
         }
 
         if (provider.error != null && provider.guardians.isEmpty) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.error_outline,
-                    size: 48, color: AppTheme.errorColor),
-                const SizedBox(height: 12),
-                Text(
-                  provider.error!,
-                  style: const TextStyle(color: AppTheme.textSecondary),
-                ),
-                const SizedBox(height: 16),
-                ElevatedButton(
-                  onPressed: () => provider.loadGuardians(),
-                  child: const Text('Retry'),
-                ),
-              ],
-            ),
+          return ErrorStateView(
+            message: provider.error!,
+            onRetry: () => provider.loadGuardians(),
           );
         }
 
         if (provider.guardians.isEmpty) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.people_outline, size: 64, color: Colors.grey[400]),
-                const SizedBox(height: 12),
-                const Text(
-                  'No assigned guardians yet',
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Apply for tuitions to get assigned',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-              ],
-            ),
+          return const EmptyState(
+            icon: Icons.people_outline,
+            title: 'No assigned guardians yet',
+            message: 'Apply for tuitions to get assigned to guardians.',
           );
         }
 
@@ -218,8 +208,9 @@ class _GuardianListScreenState extends State<GuardianListScreen> {
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: AppTheme.primaryColor.withOpacity(0.06),
-                      borderRadius: BorderRadius.circular(12),
+                      color: AppTheme.sageSoft,
+                      borderRadius:
+                          BorderRadius.circular(AppTheme.radiusMd),
                     ),
                     child: Column(
                       children: [
@@ -368,105 +359,115 @@ class _GuardianCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final code = (guardian['tuition_code'] ?? '').toString();
+    final status = (guardian['status'] ?? '').toString();
+    final location = [guardian['area'], guardian['city']]
+        .map((e) => (e ?? '').toString().trim())
+        .where((s) => s.isNotEmpty)
+        .join(', ');
+    final statusColor = _getStatusColor(status);
     return Card(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 12),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Header
+              // Header: code + status
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppTheme.primaryColor.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      guardian['tuition_code'] ?? '',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.primaryColor,
-                        fontSize: 13,
+                  if (code.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: AppTheme.sageSoft,
+                        borderRadius:
+                            BorderRadius.circular(AppTheme.radiusSm),
                       ),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _getStatusColor(guardian['status']).withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      guardian['status'] ?? '',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: _getStatusColor(guardian['status']),
+                      child: Text(
+                        code,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.forest,
+                          fontSize: 12.5,
+                          letterSpacing: 0.4,
+                        ),
                       ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-
-              // Location
-              Row(
-                children: [
-                  const Icon(Icons.location_on,
-                      size: 16, color: AppTheme.textSecondary),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      '${guardian['area'] ?? ''}, ${guardian['city'] ?? ''}',
-                      style: const TextStyle(
-                        color: AppTheme.textSecondary,
-                        fontSize: 13,
+                    )
+                  else
+                    const SizedBox.shrink(),
+                  if (status.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: statusColor.withOpacity(0.12),
+                        borderRadius:
+                            BorderRadius.circular(AppTheme.radiusSm),
                       ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-
-              // Salary and details
-              Row(
-                children: [
-                  const Icon(Icons.attach_money,
-                      size: 16, color: AppTheme.textSecondary),
-                  const SizedBox(width: 4),
-                  Text(
-                    '৳${guardian['salary'] ?? '0'}/month',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.successColor,
-                      fontSize: 14,
-                    ),
-                  ),
-                  const Spacer(),
-                  if (guardian['class'] != null)
-                    Text(
-                      'Class: ${guardian['class']}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppTheme.textSecondary,
+                      child: Text(
+                        status,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: statusColor,
+                        ),
                       ),
                     ),
                 ],
               ),
               const SizedBox(height: 12),
+
+              // Location
+              if (location.isNotEmpty) ...[
+                Row(
+                  children: [
+                    const Icon(Icons.location_on_outlined,
+                        size: 16, color: AppTheme.slate),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        location,
+                        style: textTheme.bodyMedium,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+              ],
+
+              // Salary + class
+              Row(
+                children: [
+                  Text(
+                    '৳${guardian['salary'] ?? '0'}/month',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.forest,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const Spacer(),
+                  if ((guardian['class'] ?? '').toString().trim().isNotEmpty)
+                    Text(
+                      'Class ${guardian['class']}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppTheme.slate,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
 
               // Action buttons
               Row(
@@ -477,7 +478,7 @@ class _GuardianCard extends StatelessWidget {
                       icon: const Icon(Icons.info_outline, size: 18),
                       label: const Text('Details'),
                       style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        minimumSize: const Size(0, 46),
                       ),
                     ),
                   ),
@@ -490,8 +491,9 @@ class _GuardianCard extends StatelessWidget {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppTheme.successColor,
                         foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        textStyle: const TextStyle(fontSize: 13),
+                        minimumSize: const Size(0, 46),
+                        textStyle: const TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w700),
                       ),
                     ),
                   ),
@@ -538,7 +540,7 @@ class _DetailItem extends StatelessWidget {
             child: Text(
               label,
               style: const TextStyle(
-                color: AppTheme.textSecondary,
+                color: AppTheme.slate,
                 fontSize: 13,
               ),
             ),
@@ -547,8 +549,9 @@ class _DetailItem extends StatelessWidget {
             child: Text(
               value,
               style: const TextStyle(
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w600,
                 fontSize: 14,
+                color: AppTheme.ink,
               ),
             ),
           ),

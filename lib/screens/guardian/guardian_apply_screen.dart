@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/guardian_provider.dart';
+import '../../widgets/premium.dart';
 
 /// Guardian applies for a tutor — submits a tutor request to the backend
 /// (guardian_tutor_requests). New request, no existing pipeline touched.
@@ -82,12 +83,19 @@ class _GuardianApplyScreenState extends State<GuardianApplyScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'Tell us what you need. Our team will find a matching tutor '
-                  'and contact you.',
-                  style: TextStyle(color: AppTheme.textSecondary),
+                const Eyebrow('Tutor Request'),
+                const SizedBox(height: AppTheme.gapSm),
+                Text(
+                  'Tell us what you need',
+                  style: Theme.of(context).textTheme.headlineSmall,
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: AppTheme.gapSm),
+                const Text(
+                  'Share a few details and our team will match you with a '
+                  'suitable tutor, then reach out to you directly.',
+                  style: TextStyle(color: AppTheme.slate, height: 1.4),
+                ),
+                const SizedBox(height: AppTheme.gapXl),
                 _field(_classCtrl, 'Student Class / Level', Icons.school_outlined),
                 _field(_subjectsCtrl, 'Subjects Needed', Icons.menu_book_outlined),
                 Padding(
@@ -124,18 +132,11 @@ class _GuardianApplyScreenState extends State<GuardianApplyScreen> {
                 _field(_noteCtrl, 'Extra Note (optional)', Icons.notes,
                     required: false, maxLines: 3),
                 const SizedBox(height: 20),
-                ElevatedButton(
-                  onPressed: _submitting ? null : _submit,
-                  child: _submitting
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2,
-                          ),
-                        )
-                      : const Text('Submit Request'),
+                LoadingButton(
+                  label: 'Submit Request',
+                  loading: _submitting,
+                  onPressed: _submit,
+                  icon: Icons.send_rounded,
                 ),
               ],
             ),

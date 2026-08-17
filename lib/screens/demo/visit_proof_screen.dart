@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../config/theme.dart';
 import '../../models/demo_class.dart';
 import '../../providers/demo_provider.dart';
+import '../../widgets/premium.dart';
 
 /// Shows the 30-day "visit proof" for a single tuition/guardian.
 ///
@@ -49,8 +50,6 @@ class VisitProofScreen extends StatelessWidget {
       children: [
         // Who / where
         Card(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -59,7 +58,9 @@ class VisitProofScreen extends StatelessWidget {
                 Text(
                   demo.guardianName,
                   style: const TextStyle(
-                      fontSize: 17, fontWeight: FontWeight.bold),
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.ink),
                 ),
                 const SizedBox(height: 4),
                 _line(Icons.tag, demo.tuitionCode),
@@ -106,10 +107,9 @@ class VisitProofScreen extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [AppTheme.primaryColor, AppTheme.secondaryColor],
-            ),
-            borderRadius: BorderRadius.circular(16),
+            gradient: AppTheme.heroGradient,
+            borderRadius: BorderRadius.circular(AppTheme.radiusXl),
+            boxShadow: AppTheme.heroShadow,
           ),
           child: Column(
             children: [
@@ -143,7 +143,7 @@ class VisitProofScreen extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: (visitDays > 0 ? AppTheme.successColor : Colors.grey)
+            color: (visitDays > 0 ? AppTheme.successColor : AppTheme.muted)
                 .withOpacity(0.1),
             borderRadius: BorderRadius.circular(12),
           ),
@@ -151,7 +151,7 @@ class VisitProofScreen extends StatelessWidget {
             children: [
               Icon(
                 visitDays > 0 ? Icons.verified : Icons.info_outline,
-                color: visitDays > 0 ? AppTheme.successColor : Colors.grey,
+                color: visitDays > 0 ? AppTheme.successColor : AppTheme.muted,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -162,7 +162,7 @@ class VisitProofScreen extends StatelessWidget {
                       : 'No genuine visits recorded yet in the last 30 days.',
                   style: TextStyle(
                     color:
-                        visitDays > 0 ? AppTheme.successColor : Colors.black54,
+                        visitDays > 0 ? AppTheme.successColor : AppTheme.slate,
                     fontWeight: FontWeight.w600,
                     fontSize: 13,
                   ),
@@ -176,8 +176,7 @@ class VisitProofScreen extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text('Visit Log',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            const Eyebrow('Visit Log'),
             TextButton.icon(
               onPressed: () => _copyReport(context, demo),
               icon: const Icon(Icons.copy, size: 16),
@@ -193,7 +192,7 @@ class VisitProofScreen extends StatelessWidget {
             child: Text(
               'No verified visits inside the address geofence yet.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.black45),
+              style: TextStyle(color: AppTheme.muted),
             ),
           )
         else
@@ -202,7 +201,7 @@ class VisitProofScreen extends StatelessWidget {
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
                 leading: const CircleAvatar(
-                  backgroundColor: Color(0x1A4CAF50),
+                  backgroundColor: AppTheme.sageSoft,
                   child: Icon(Icons.check, color: AppTheme.successColor),
                 ),
                 title: Text(dfTime.format(c.time)),
@@ -224,11 +223,11 @@ class VisitProofScreen extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 14, color: Colors.black45),
+        Icon(icon, size: 14, color: AppTheme.muted),
         const SizedBox(width: 6),
         Expanded(
           child: Text(text,
-              style: const TextStyle(color: Colors.black54, fontSize: 13)),
+              style: const TextStyle(color: AppTheme.slate, fontSize: 13)),
         ),
       ],
     );

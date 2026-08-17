@@ -4,6 +4,7 @@ import '../../config/theme.dart';
 import '../../config/api_config.dart';
 import '../../config/bd_locations.dart';
 import '../../providers/teacher_provider.dart';
+import '../../widgets/premium.dart';
 import '../auth/register_screen.dart'
     show
         kExpectedMediums,
@@ -224,24 +225,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         final profile = provider.profileData;
         if (profile == null) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.error_outline,
-                    size: 48, color: AppTheme.errorColor),
-                const SizedBox(height: 12),
-                const Text(
-                  'Failed to load profile',
-                  style: TextStyle(color: AppTheme.textSecondary),
-                ),
-                const SizedBox(height: 16),
-                ElevatedButton(
-                  onPressed: () => provider.loadProfile(),
-                  child: const Text('Retry'),
-                ),
-              ],
-            ),
+          return ErrorStateView(
+            message: provider.error ?? 'We couldn\'t load your profile.',
+            onRetry: () => provider.loadProfile(),
           );
         }
 
@@ -257,10 +243,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [AppTheme.primaryColor, AppTheme.secondaryColor],
-                    ),
-                    borderRadius: BorderRadius.circular(16),
+                    gradient: AppTheme.heroGradient,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusXl),
+                    boxShadow: AppTheme.heroShadow,
                   ),
                   child: Column(
                     children: [
@@ -288,7 +273,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 20,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -545,26 +530,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                 // Save button
                 if (_isEditing)
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: _isSaving ? null : _saveProfile,
-                      icon: _isSaving
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.save),
-                      label: Text(_isSaving ? 'Saving...' : 'Save Changes'),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        textStyle: const TextStyle(fontSize: 16),
-                      ),
-                    ),
+                  LoadingButton(
+                    label: 'Save Changes',
+                    loading: _isSaving,
+                    onPressed: _saveProfile,
+                    icon: Icons.save,
                   ),
                 const SizedBox(height: 24),
               ],
@@ -605,15 +575,10 @@ class _SectionCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: AppTheme.textPrimary,
-              ),
-            ),
-            const Divider(height: 20),
+            Eyebrow(title),
+            const SizedBox(height: AppTheme.gapSm),
+            const HairlineDivider(),
+            const SizedBox(height: AppTheme.gapMd),
             ...children,
           ],
         ),

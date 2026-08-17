@@ -70,7 +70,8 @@ class ApiErrorHandler {
           return const ApiException('The request was cancelled.');
         case DioExceptionType.badResponse:
           return _fromResponse(error);
-        case DioExceptionType.unknown:
+        case DioExceptionType.transformTimeout:
+          case DioExceptionType.unknown:
           if (error.error is SocketException) {
             return const ApiException(
               'No internet connection. Please check your network and try again.',

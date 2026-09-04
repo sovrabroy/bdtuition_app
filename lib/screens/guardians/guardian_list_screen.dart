@@ -343,6 +343,153 @@ class _GuardianListScreenState extends State<GuardianListScreen> {
             success ? AppTheme.successColor : AppTheme.errorColor,
       ),
     );
+
+    // On a successful call the backend returns a `log_id` for this call. Offer
+    // the teacher an optional note ("guardian confirmed", "call back later"…)
+    // right away. The popup only appears once a log_id is present, so nothing
+    // breaks if the backend hasn't been updated yet.
+    if (success) {
+      final logId = _asInt(result['log_id']);
+      if (logId != null) {
+        _showCallNoteSheet(logId);
+      }
+    }
+  }
+
+  /// Parses a log id that may arrive as an int or a numeric string.
+  int? _asInt(dynamic v) {
+    if (v is int) return v;
+    if (v is String) return int.tryParse(v);
+    return null;
+  }
+
+  /// Optional post-call note sheet. Save posts the note against [logId]; Skip
+  /// closes without sending anything. Kept lightweight so it never blocks the
+  /// teacher — a failed save is surfaced as a quiet SnackBar only.
+  void _showCallNoteSheet(int logId) {
+    final controller = TextEditingController();
+    var saving = false;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 20,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 16),
+                      decoration: BoxDecoration(
+                        color: AppTheme.line,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const Eyebrow('Call Note'),
+                  const SizedBox(height: AppTheme.gapSm),
+                  const Text(
+                    'How did the call go?',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Add an optional note for this call. You can skip this.',
+                    style: TextStyle(fontSize: 13.5, color: AppTheme.slate),
+                  ),
+                  const SizedBox(height: AppTheme.gapLg),
+                  TextField(
+                    controller: controller,
+                    maxLines: 4,
+                    maxLength: 1000,
+                    textInputAction: TextInputAction.newline,
+                    decoration: InputDecoration(
+                      hintText:
+                          'e.g. Guardian confirmed the demo time for tomorrow.',
+                      filled: true,
+                      fillColor: AppTheme.mist,
+                      border: OutlineInputBorder(
+                        borderRadius:
+                            BorderRadius.circular(AppTheme.radiusMd),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppTheme.gapSm),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed:
+                              saving ? null : () => Navigator.pop(ctx),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 48),
+                          ),
+                          child: const Text('Skip'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: LoadingButton(
+                          label: 'Save Note',
+                          icon: Icons.save_outlined,
+                          loading: saving,
+                          onPressed: () async {
+                            final note = controller.text.trim();
+                            if (note.isEmpty) {
+                              Navigator.pop(ctx);
+                              return;
+                            }
+                            setSheetState(() => saving = true);
+                            final provider = Provider.of<TeacherProvider>(
+                                context,
+                                listen: false);
+                            final ok =
+                                await provider.saveCallNote(logId, note);
+                            if (!ctx.mounted) return;
+                            Navigator.pop(ctx);
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(ok
+                                    ? 'Note saved.'
+                                    : 'Could not save the note.'),
+                                backgroundColor: ok
+                                    ? AppTheme.successColor
+                                    : AppTheme.errorColor,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 }
 

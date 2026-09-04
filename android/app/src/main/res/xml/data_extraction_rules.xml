@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12+ (API 31) backup rules. The app stores the teacher's auth token and
+  cached profile in SharedPreferences, so nothing is allowed to leave the device
+  through cloud backup or device-to-device transfer. Combined with
+  android:allowBackup="false" this blocks `adb backup` extraction too.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" />
+        <exclude domain="database" />
+        <exclude domain="file" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" />
+        <exclude domain="database" />
+        <exclude domain="file" />
+    </device-transfer>
+</data-extraction-rules>

@@ -253,6 +253,15 @@ class ApiService {
     return await _dio.post(ApiConfig.guardianCall(assignmentId));
   }
 
+  /// Saves the teacher's note against a call log (the `log_id` returned by
+  /// [callGuardian]). The note is optional and capped server-side at 1000 chars.
+  Future<Response> saveCallNote(int logId, String note) async {
+    return await _dio.post(
+      ApiConfig.callNote(logId),
+      data: {'note': note},
+    );
+  }
+
   // ==================== REPORTS ====================
 
   Future<Response> getReports() async {

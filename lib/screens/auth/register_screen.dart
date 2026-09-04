@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../widgets/social_login_buttons.dart';
+import '../../widgets/support_section.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../config/bd_locations.dart';
@@ -279,18 +281,31 @@ class _RegisterScreenState extends State<RegisterScreen> {
         controlsBuilder: (context, details) {
           return Padding(
             padding: const EdgeInsets.only(top: 16),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ElevatedButton(
-                  onPressed: details.onStepContinue,
-                  child: Text(_currentStep == 3 ? 'Register' : 'Next'),
+                Row(
+                  children: [
+                    ElevatedButton(
+                      onPressed: details.onStepContinue,
+                      child: Text(_currentStep == 3 ? 'Register' : 'Next'),
+                    ),
+                    const SizedBox(width: 12),
+                    if (_currentStep > 0)
+                      TextButton(
+                        onPressed: details.onStepCancel,
+                        child: const Text('Back'),
+                      ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                if (_currentStep > 0)
-                  TextButton(
-                    onPressed: details.onStepCancel,
-                    child: const Text('Back'),
+                // Consent line, shown only on the final step where the account
+                // is actually created.
+                if (_currentStep == 3) ...[
+                  const SizedBox(height: 14),
+                  const PrivacyPolicyLink(
+                    prefix: 'By registering you agree to our',
                   ),
+                ],
               ],
             ),
           );
@@ -302,6 +317,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
             isActive: _currentStep >= 0,
             content: Column(
               children: [
+                    const SocialLoginButtons(),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Or fill in manually',
+                      style: TextStyle(color: Colors.grey, fontSize: 13),
+                    ),
+                    const SizedBox(height: 12),
                 TextFormField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Full Name *')),
                 const SizedBox(height: 12),
                 TextFormField(controller: _phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone Number *')),

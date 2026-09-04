@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../config/app_features.dart';
 import '../config/theme.dart';
 import '../providers/auth_provider.dart';
 import '../services/social_auth_service.dart';
@@ -107,6 +108,27 @@ class _SocialLoginButtonsState extends State<SocialLoginButtons> {
 
   @override
   Widget build(BuildContext context) {
+    // Only render providers that are fully configured. If none are, the whole
+    // block (including the divider) disappears rather than leaving a dead
+    // button in a store build.
+    final buttons = <Widget>[
+      if (AppFeatures.googleLogin)
+        _providerButton(
+          onPressed: _google,
+          icon: const Icon(Icons.g_mobiledata, size: 28,
+              color: Color(0xFFDB4437)),
+          label: 'Google',
+        ),
+      if (AppFeatures.facebookLogin)
+        _providerButton(
+          onPressed: _facebook,
+          icon: const Icon(Icons.facebook, size: 22, color: Color(0xFF1877F2)),
+          label: 'Facebook',
+        ),
+    ];
+
+    if (buttons.isEmpty) return const SizedBox.shrink();
+
     return Column(
       children: [
         // "or continue with" divider
@@ -133,38 +155,30 @@ class _SocialLoginButtonsState extends State<SocialLoginButtons> {
         else
           Row(
             children: [
-              // Google
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _google,
-                  icon: const Icon(Icons.g_mobiledata, size: 28,
-                      color: Color(0xFFDB4437)),
-                  label: const Text('Google'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.textPrimary,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    side: BorderSide(color: Colors.grey[400]!),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              // Facebook
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _facebook,
-                  icon: const Icon(Icons.facebook, size: 22,
-                      color: Color(0xFF1877F2)),
-                  label: const Text('Facebook'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.textPrimary,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    side: BorderSide(color: Colors.grey[400]!),
-                  ),
-                ),
-              ),
+              for (int i = 0; i < buttons.length; i++) ...[
+                if (i > 0) const SizedBox(width: 12),
+                Expanded(child: buttons[i]),
+              ],
             ],
           ),
       ],
+    );
+  }
+
+  Widget _providerButton({
+    required VoidCallback onPressed,
+    required Widget icon,
+    required String label,
+  }) {
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      icon: icon,
+      label: Text(label),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppTheme.textPrimary,
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        side: BorderSide(color: Colors.grey[400]!),
+      ),
     );
   }
 }

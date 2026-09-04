@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/teacher_provider.dart';
+import '../../widgets/premium.dart';
 import 'bkash_payment_screen.dart';
 
 class PaymentScreen extends StatefulWidget {
@@ -100,25 +101,9 @@ class _PaymentScreenState extends State<PaymentScreen>
               }
 
               if (provider.error != null && provider.paymentsData == null) {
-                return Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.error_outline,
-                          size: 48, color: AppTheme.errorColor),
-                      const SizedBox(height: 12),
-                      Text(
-                        provider.error!,
-                        style:
-                            const TextStyle(color: AppTheme.textSecondary),
-                      ),
-                      const SizedBox(height: 16),
-                      ElevatedButton(
-                        onPressed: () => provider.loadPayments(),
-                        child: const Text('Retry'),
-                      ),
-                    ],
-                  ),
+                return ErrorStateView(
+                  message: provider.error!,
+                  onRetry: () => provider.loadPayments(),
                 );
               }
 
@@ -231,7 +216,7 @@ class _PaymentScreenState extends State<PaymentScreen>
                         'payment securely.',
                         style: TextStyle(
                           fontSize: 12,
-                          color: Colors.grey[600],
+                          color: AppTheme.slate,
                         ),
                       ),
                     ),
@@ -422,29 +407,10 @@ class _DuePaymentsList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (payments.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.check_circle_outline, size: 64, color: Colors.grey[400]),
-            const SizedBox(height: 12),
-            const Text(
-              'No due payments',
-              style: TextStyle(
-                fontSize: 16,
-                color: AppTheme.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'All payments are up to date',
-              style: TextStyle(
-                fontSize: 13,
-                color: AppTheme.textSecondary,
-              ),
-            ),
-          ],
-        ),
+      return const EmptyState(
+        icon: Icons.check_circle_outline,
+        title: 'No due payments',
+        message: 'All payments are up to date.',
       );
     }
 
@@ -579,21 +545,10 @@ class _PaymentHistoryList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (payments.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.receipt_long, size: 64, color: Colors.grey[400]),
-            const SizedBox(height: 12),
-            const Text(
-              'No payment history',
-              style: TextStyle(
-                fontSize: 16,
-                color: AppTheme.textSecondary,
-              ),
-            ),
-          ],
-        ),
+      return const EmptyState(
+        icon: Icons.receipt_long,
+        title: 'No payment history',
+        message: 'Completed payments will appear here.',
       );
     }
 

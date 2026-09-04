@@ -1,4 +1,4 @@
-name: Build Flutter APK
+name: Build Flutter Android
 
 on:
   workflow_dispatch:
@@ -18,12 +18,58 @@ jobs:
 
       - run: flutter pub get
 
-      # Generate the BDTuition launcher icons from assets/logo.png before build.
+      # Generate the BDTuition launcher icons from assets/app_icon.png.
       - run: dart run flutter_launcher_icons
 
+      - run: flutter analyze --no-fatal-infos
+        continue-on-error: true
+
+      # Recreate android/key.properties + the upload keystore from repository
+      # secrets so CI can produce a Play-uploadable build.
+      #
+      # Without these secrets the release build silently falls back to the DEBUG
+      # signing key (see android/app/build.gradle.kts), and Play rejects
+      # debug-signed uploads. Add under Settings → Secrets and variables →
+      # Actions:
+      #   ANDROID_KEYSTORE_BASE64  →  base64 -w0 upload-keystore.jks
+      #   ANDROID_KEYSTORE_PASSWORD
+      #   ANDROID_KEY_PASSWORD
+      #   ANDROID_KEY_ALIAS        →  e.g. upload
+      - name: Restore signing keystore
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "No signing secrets configured — this build will be DEBUG-signed and cannot be uploaded to Play."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/upload-keystore.jks
+          cat > android/key.properties <<EOF
+          storeFile=upload-keystore.jks
+          storePassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
+          keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
+          EOF
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      # Play Store accepts an Android App Bundle, not an APK.
+      - run: flutter build appbundle --release
+
+      # APK kept for sideloading / manual QA on real devices.
       - run: flutter build apk --release
 
       - uses: actions/upload-artifact@v4
         with:
-          name: app-release
+          name: app-release-aab-${{ steps.signing.outputs.signed == 'true' && 'signed' || 'DEBUG-SIGNED-do-not-upload' }}
+          path: build/app/outputs/bundle/release/app-release.aab
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Clean up signing material
+        if: always()
+        run: rm -f android/key.properties android/upload-keystore.jks

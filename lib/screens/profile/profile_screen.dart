@@ -5,6 +5,7 @@ import '../../config/api_config.dart';
 import '../../config/bd_locations.dart';
 import '../../providers/teacher_provider.dart';
 import '../../widgets/premium.dart';
+import '../../widgets/support_section.dart';
 import '../auth/register_screen.dart'
     show
         kExpectedMediums,
@@ -241,7 +242,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 // Profile header
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(24),
+                  padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
                   decoration: BoxDecoration(
                     gradient: AppTheme.heroGradient,
                     borderRadius: BorderRadius.circular(AppTheme.radiusXl),
@@ -255,54 +256,64 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 profile['photo'] ??
                                 profile['image'] ??
                                 profile['avatar']);
-                        return CircleAvatar(
-                          radius: 45,
-                          backgroundColor: Colors.white24,
-                          backgroundImage: photoUrl != null
-                              ? NetworkImage(photoUrl)
-                              : null,
-                          child: photoUrl == null
-                              ? const Icon(Icons.person,
-                                  size: 45, color: Colors.white)
-                              : null,
+                        // Avatar sits inside a soft translucent ring for a more
+                        // considered, premium framing.
+                        return Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white.withOpacity(0.12),
+                            border: Border.all(
+                              color: Colors.white.withOpacity(0.35),
+                              width: 1.5,
+                            ),
+                          ),
+                          child: CircleAvatar(
+                            radius: 44,
+                            backgroundColor: Colors.white24,
+                            backgroundImage: photoUrl != null
+                                ? NetworkImage(photoUrl)
+                                : null,
+                            child: photoUrl == null
+                                ? const Icon(Icons.person,
+                                    size: 44, color: Colors.white)
+                                : null,
+                          ),
                         );
                       }),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       Text(
                         profile['teacher_name'] ?? 'N/A',
+                        textAlign: TextAlign.center,
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 20,
+                          fontSize: 21,
                           fontWeight: FontWeight.w800,
+                          letterSpacing: 0.2,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Code: ${profile['teacher_code'] ?? 'N/A'}',
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 14,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
+                      // Teacher code as a quiet monospaced-feel chip.
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 4,
-                        ),
+                            horizontal: 12, vertical: 4),
                         decoration: BoxDecoration(
-                          color: _getStatusColor(profile['status']),
-                          borderRadius: BorderRadius.circular(20),
+                          color: Colors.white.withOpacity(0.14),
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.radiusSm),
                         ),
                         child: Text(
-                          profile['status'] ?? '',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
+                          'ID · ${profile['teacher_code'] ?? 'N/A'}',
+                          style: TextStyle(
+                            color: Colors.white.withOpacity(0.9),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.3,
                           ),
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      _StatusBadge(status: profile['status']?.toString()),
                     ],
                   ),
                 ),
@@ -311,21 +322,40 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 // Edit mode toggle
                 Align(
                   alignment: Alignment.centerRight,
-                  child: TextButton.icon(
+                  child: OutlinedButton.icon(
                     onPressed: () {
                       if (!_isEditing) {
                         _populateControllers(profile);
                       }
                       setState(() => _isEditing = !_isEditing);
                     },
-                    icon: Icon(_isEditing ? Icons.close : Icons.edit, size: 18),
+                    icon: Icon(_isEditing ? Icons.close : Icons.edit_outlined,
+                        size: 18),
                     label: Text(_isEditing ? 'Cancel' : 'Edit Profile'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor:
+                          _isEditing ? AppTheme.errorColor : AppTheme.forest,
+                      side: BorderSide(
+                        color: (_isEditing
+                                ? AppTheme.errorColor
+                                : AppTheme.forest)
+                            .withOpacity(0.35),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius:
+                            BorderRadius.circular(AppTheme.radiusMd),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 10),
+                    ),
                   ),
                 ),
+                const SizedBox(height: 4),
 
                 // Personal Information (read-only)
                 _SectionCard(
                   title: 'Personal Information',
+                  icon: Icons.badge_outlined,
                   children: [
                     _InfoRow('Name', profile['teacher_name'] ?? 'N/A'),
                     _InfoRow('Phone', profile['phone_number'] ?? 'N/A'),
@@ -342,6 +372,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 // Location (editable)
                 _SectionCard(
                   title: 'Location',
+                  icon: Icons.place_outlined,
                   children: _isEditing
                       ? [
                           _DropdownField(
@@ -381,6 +412,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 // Address (editable)
                 _SectionCard(
                   title: 'Address',
+                  icon: Icons.home_outlined,
                   children: _isEditing
                       ? [
                           _EditableField(
@@ -404,6 +436,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 // Education (editable)
                 _SectionCard(
                   title: 'Education',
+                  icon: Icons.school_outlined,
                   children: _isEditing
                       ? [
                           _EditableField(
@@ -479,6 +512,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 // Tuition Preferences (editable)
                 _SectionCard(
                   title: 'Tuition Preferences',
+                  icon: Icons.tune_rounded,
                   children: _isEditing
                       ? [
                           _MultiSelectChips(
@@ -536,6 +570,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     onPressed: _saveProfile,
                     icon: Icons.save,
                   ),
+
+                // Support + privacy policy. Hidden while editing so the form
+                // stays focused; always available in the read-only view.
+                if (!_isEditing) ...[
+                  const SupportSection(),
+                  const SizedBox(height: 14),
+                  const AppVersionLine(),
+                ],
                 const SizedBox(height: 24),
               ],
             ),
@@ -556,32 +598,109 @@ class _ProfileScreenState extends State<ProfileScreen> {
       case 'banned':
         return AppTheme.errorColor;
       default:
-        return Colors.grey;
+        return AppTheme.muted;
     }
+  }
+}
+
+/// Status pill shown on the profile header.
+class _StatusBadge extends StatelessWidget {
+  final String? status;
+  const _StatusBadge({this.status});
+
+  Color _dotColor(String? s) {
+    switch (s?.toLowerCase()) {
+      case 'active':
+      case 'approved':
+        return const Color(0xFF7BE0A6);
+      case 'pending':
+        return AppTheme.accentColor;
+      case 'rejected':
+      case 'banned':
+        return const Color(0xFFFF9B8A);
+      default:
+        return Colors.white;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = (status ?? '').trim();
+    if (label.isEmpty) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.16),
+        borderRadius: BorderRadius.circular(30),
+        border: Border.all(color: Colors.white.withOpacity(0.25)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: _dotColor(status),
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 7),
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.3,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
 class _SectionCard extends StatelessWidget {
   final String title;
+  final IconData? icon;
   final List<Widget> children;
 
-  const _SectionCard({required this.title, required this.children});
+  const _SectionCard({
+    required this.title,
+    required this.children,
+    this.icon,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Eyebrow(title),
-            const SizedBox(height: AppTheme.gapSm),
-            const HairlineDivider(),
-            const SizedBox(height: AppTheme.gapMd),
-            ...children,
-          ],
-        ),
+    return PremiumCard(
+      padding: const EdgeInsets.all(AppTheme.gapLg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (icon != null) ...[
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: AppTheme.sageSoft,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                  ),
+                  child: Icon(icon, size: 17, color: AppTheme.forest),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(child: Eyebrow(title)),
+            ],
+          ),
+          const SizedBox(height: AppTheme.gapSm),
+          const HairlineDivider(),
+          const SizedBox(height: AppTheme.gapMd),
+          ...children,
+        ],
       ),
     );
   }
@@ -596,7 +715,7 @@ class _InfoRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -605,8 +724,10 @@ class _InfoRow extends StatelessWidget {
             child: Text(
               label,
               style: const TextStyle(
-                color: AppTheme.textSecondary,
-                fontSize: 13,
+                color: AppTheme.muted,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                letterSpacing: 0.1,
               ),
             ),
           ),
@@ -614,8 +735,10 @@ class _InfoRow extends StatelessWidget {
             child: Text(
               value,
               style: const TextStyle(
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w600,
                 fontSize: 14,
+                color: AppTheme.ink,
+                height: 1.3,
               ),
             ),
           ),

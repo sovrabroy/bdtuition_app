@@ -36,6 +36,11 @@ class ApiConfig {
   static String guardianCall(int assignmentId) =>
       '/guardians/$assignmentId/call';
 
+  // Save the teacher's note about a specific call. The call endpoint returns a
+  // `log_id`; the teacher can attach a short note ("guardian confirmed",
+  // "busy", "call back later") to that call log. Each call is a separate entry.
+  static String callNote(int logId) => '/call-logs/$logId/note';
+
   // Reports
   static const String reports = '/reports';
 

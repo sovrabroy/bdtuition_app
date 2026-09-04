@@ -121,6 +121,7 @@ class AppTheme {
   );
 
   static final ThemeData lightTheme = ThemeData(
+    fontFamily: 'HindSiliguri',
     useMaterial3: true,
     primaryColor: primaryColor,
     scaffoldBackgroundColor: backgroundColor,

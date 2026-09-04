@@ -8,6 +8,7 @@ import 'register_screen.dart';
 import 'forgot_password_screen.dart';
 import '../../widgets/social_login_buttons.dart';
 import '../../widgets/premium.dart';
+import '../../widgets/support_section.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -221,6 +222,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
                 // Social login
                 const SocialLoginButtons(),
+
+                const SizedBox(height: 22),
+                const PrivacyPolicyLink(),
+                const SizedBox(height: 8),
               ],
             ),
           ),

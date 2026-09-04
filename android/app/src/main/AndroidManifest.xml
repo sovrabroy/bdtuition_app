@@ -8,7 +8,11 @@
     <application
         android:label="BDTuition"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:usesCleartextTraffic="false"><!-- API is HTTPS-only -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -74,6 +78,17 @@
             <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="https" />
+        </intent>
+        <!-- Dialer: the tuition detail screen offers a tap-to-call button.
+             Without this, url_launcher cannot resolve tel: on Android 11+. -->
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+            <data android:scheme="tel" />
+        </intent>
+        <!-- Maps: "Open in Google Maps" / route links from the demo screens. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
         </intent>
     </queries>
 </manifest>

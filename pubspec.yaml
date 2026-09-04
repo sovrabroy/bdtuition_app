@@ -40,6 +40,10 @@ dependencies:
   # Location / GPS (Demo Check-In)
   geolocator: ^11.0.0
 
+  # Map view for the tuition list (OpenStreetMap tiles — no API key needed).
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+
   # Device security checks (mock GPS / root / dev mode detection)
   safe_device: ^1.1.4
 
@@ -53,6 +57,7 @@ dependencies:
   # access token that the backend verifies with graph.facebook.com.
   google_sign_in: ^6.2.1
   flutter_facebook_auth: ^7.1.1
+  google_fonts: ^8.2.1
 
 dev_dependencies:
   flutter_test:
@@ -67,6 +72,16 @@ flutter:
   uses-material-design: true
   assets:
     - assets/
+  fonts:
+    - family: HindSiliguri
+      fonts:
+        - asset: assets/fonts/HindSiliguri-Regular.ttf
+        - asset: assets/fonts/HindSiliguri-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/HindSiliguri-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/HindSiliguri-Bold.ttf
+          weight: 700
 
 # App launcher icon configuration. Uses the BDTuition logo for the Android
 # home-screen icon across all densities, with a white background for the
@@ -74,6 +89,6 @@ flutter:
 flutter_launcher_icons:
   android: true
   ios: false
-  image_path: "assets/logo.png"
+  image_path: "assets/app_icon.png"
   adaptive_icon_background: "#FFFFFF"
-  adaptive_icon_foreground: "assets/logo.png"
+  adaptive_icon_foreground: "assets/app_icon.png"

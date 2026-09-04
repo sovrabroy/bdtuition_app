@@ -133,6 +133,18 @@ class TeacherProvider with ChangeNotifier {
     }
   }
 
+  /// Saves the teacher's post-call note against a call log id. Returns true on
+  /// success. Silently returns false on any error — the note is optional, so a
+  /// failure here should never block the teacher.
+  Future<bool> saveCallNote(int logId, String note) async {
+    try {
+      final response = await _api.saveCallNote(logId, note);
+      return response.data['success'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> loadReports() async {
     _isLoading = true;
     notifyListeners();

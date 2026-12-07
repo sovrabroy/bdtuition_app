@@ -45,6 +45,18 @@ class Staff extends Authenticatable
         'remember_token',
     ];
 
+    /**
+     * Sanctum tokens for staff MUST be created on the panel database
+     * (see StaffToken): the Guard looks tokens up on the default
+     * connection, while this model reads credentials from the call
+     * database. Without this override a login would create its token
+     * in the call DB and every later staff request would 401.
+     */
+    public function tokens()
+    {
+        return $this->morphMany(StaffToken::class, 'tokenable');
+    }
+
     protected $casts = [
         'email_verified_at' => 'datetime',
         'password' => 'hashed',

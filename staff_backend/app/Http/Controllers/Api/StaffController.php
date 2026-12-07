@@ -310,14 +310,29 @@ class StaffController extends Controller
     }
 
     /**
-     * Staff's own call history. Reads whichever call-log table the panel
-     * can see (call_logs / staff_call_logs / teacher_call_logs) and
-     * returns the rows as they are — including a recording URL/path when
-     * the table has one, otherwise null (recordings live on the call
-     * server; the app shows "No recording" then).
+     * Staff's own call history. The REAL call logs live in the CALL
+     * database (call_logs table, staff_id + lead_id + extension +
+     * call_time + status) — checked first when STAFF_DB_CONNECTION
+     * is set. There is no recording column in that table (recordings
+     * live on the PBX), so recording_url stays null and the app shows
+     * "No recording" honestly. Falls back to whichever call-log table
+     * the panel database itself can see.
      */
     public function callLogs(Request $request)
     {
+        $callConn = config('staff.connection');
+        if ($callConn && Schema::connection($callConn)->hasTable('call_logs')) {
+            $q = DB::connection($callConn)->table('call_logs')
+                ->orderByDesc('id')->limit(50);
+            $cols = Schema::connection($callConn)->getColumnListing('call_logs');
+            if (in_array('staff_id', $cols, true) && $request->user()) {
+                $q->where('staff_id', $request->user()->id);
+            }
+            return response()->json([
+                'success' => true, 'call_logs' => $q->get(),
+            ]);
+        }
+
         $table = null;
         foreach (['call_logs', 'staff_call_logs', 'teacher_call_logs'] as $t) {
             if (Schema::hasTable($t)) { $table = $t; break; }

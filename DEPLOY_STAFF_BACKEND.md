@@ -15,37 +15,76 @@ The Flutter app already calls all of the above correctly — `lib/config/api_con
 request/response shapes (`{login, password}` → `{success, token, guardian|staff}`).
 `flutter analyze` is clean (0 errors). No app code change was needed for the connection.
 
-## Why the staff backend is not deployed yet
+## Confirmed live 8 Dec 2026 (SSH port 1157, Rupsha)
 
-The Rupsha cPanel login supplied by Sourav (`https://rupsha.itnut.net:2083`,
-user `mohaqtzn`) was tried 3 times from this VM — cPanel login form and
-Basic Auth both returned **401**, and SSH port 22 is unreachable from this
-sandbox (egress proxy only allows HTTPS; direct TCP is reset). So no files
-could be copied to the server from here, and the live staff table name and
-password-hash scheme could **not** be confirmed. Nothing was deployed, and
-no password was saved anywhere.
+Staff accounts are the call panel's **`users` table in database
+`mohaqtzn_call`** — NOT a `staff` table, and NOT in the panel database
+(`mohaqtzn_wp37`, which has its own Laravel `users` table). Columns:
+`id, name, username (unique), password, role (admin/staff), extension,
+status (active/inactive), phone`. All password hashes are **60-char
+bcrypt (`$2y$`)** — MD5 is not used (`STAFF_ALLOW_LEGACY_MD5=false`).
+11 active staff users (extensions 1111–1127). Call data lives in the
+same database: `leads` (8,055 rows), `call_logs` (1,210 rows, columns
+`lead_id, staff_id, extension, phone, call_time, status, response` —
+**no recording column**; recordings live on the PBX), `notes`
+(561 rows). Panel database has `tuitions` (12,158), `assignments`
+(11,272), `teachers` (22,766), `demo_schedules`, `guardian_tutor_requests`.
+
+Two code fixes were needed before deploy (committed in the repo):
+- `StaffAuthController` now scopes every staff-table check to
+  `STAFF_DB_CONNECTION` (an unscoped check would have read the panel
+  database's own `users` table by mistake).
+- `StaffToken` model: Sanctum tokens are created on the **panel**
+  database (the Guard looks tokens up there), while the Staff model
+  reads credentials from the call database — without this, login
+  would create its token in the call DB and every later staff
+  request would 401.
+- `StaffController::callLogs` now reads the real `call_logs` from the
+  call database first.
+
+## Why the staff backend was not deployed before
+
+The Rupsha cPanel login supplied by Sourav was tried from this VM —
+cPanel login form and Basic Auth both returned **401**, and SSH port
+22 is unreachable from this sandbox (egress proxy only allows HTTPS).
+**SSH port 1157 works** — that is how this deploy was done.
 
 ## Deploy it (Sourav / device browser — it can reach :2083)
 
 1. **Log into cPanel** at `https://rupsha.itnut.net:2083` from your device
    browser. If the supplied password still gives 401 there, reset it from
    the hosting panel (WHM / provider) — it may be an expired initial password.
-2. **Check the staff table first** (phpMyAdmin → panel database, or Terminal):
-   ```sql
-   SHOW TABLES LIKE '%staff%';
+2. **Staff table — CONFIRMED, no need to check again:** table `users`
+   in database `mohaqtzn_call`, bcrypt passwords. `.env` needs:
    ```
-   Note the exact table name, and check the password column: a 60-char
-   `$2y$...` value = bcrypt; a 32-hex-char value = MD5.
-3. **Copy the files** (cPanel File Manager, or `scp`) per
-   `staff_backend/README_BANGLA.md` §1, and add
-   `require __DIR__.'/staff_api.php';` to `panel.bdtuition.com/routes/api.php`.
+   STAFF_TABLE=users
+   STAFF_DB_CONNECTION=call
+   STAFF_ALLOW_LEGACY_MD5=false
+   ```
+   Plus a `call` connection in `config/database.php` (same shape as
+   `mysql`, reading `CALL_DB_*`):
+   ```
+   CALL_DB_HOST=127.0.0.1
+   CALL_DB_DATABASE=mohaqtzn_call
+   CALL_DB_USERNAME=mohaqtzn_call
+   CALL_DB_PASSWORD=<from the call panel's config/config.php DB_PASS>
+   ```
+3. **Copy the files** (cPanel File Manager, or `scp -P 1157`) per
+   `staff_backend/README_BANGLA.md` §1 — now also
+   `app/Models/StaffToken.php` — and add
+   `require __DIR__.'/staff_api.php';` to `panel.bdtuition.com/routes/api.php`
+   (back up `routes/api.php` first).
 4. **Set `.env` in `~/panel.bdtuition.com`** (values, not in the repo):
    ```
-   STAFF_TABLE=<real table name from step 2>
-   STAFF_ALLOW_LEGACY_MD5=true        # only if passwords are MD5
-   STAFF_DB_CONNECTION=<name>         # only if staff live in the call DB
-   PBX_CALL_URL=https://144.79.218.25/call.php
-   PBX_CALL_SECRET=<shared secret from the PBX call.php>
+   STAFF_TABLE=users
+   STAFF_DB_CONNECTION=call
+   STAFF_ALLOW_LEGACY_MD5=false
+   CALL_DB_HOST=127.0.0.1
+   CALL_DB_DATABASE=mohaqtzn_call
+   CALL_DB_USERNAME=mohaqtzn_call
+   CALL_DB_PASSWORD=<from the call panel's config/config.php DB_PASS>
+   PBX_CALL_URL=https://pbx.bdtuition.com/call.php
+   PBX_CALL_SECRET=<from the call panel's config/config.php PBX_SECRET>
    ```
 5. **Run the deploy check** in cPanel Terminal:
    ```bash

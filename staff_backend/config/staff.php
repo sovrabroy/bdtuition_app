@@ -10,9 +10,16 @@ return [
     | panel — this package creates NO staff account and NO staff table.
     |
     | Set STAFF_TABLE in panel.bdtuition.com/.env to the real table name.
-    | Default 'staff' is a guess: confirm it with ONE query before deploy:
     |
-    |     SHOW TABLES LIKE '%staff%';
+    | CONFIRMED LIVE 8 Dec 2026 (Rupsha): staff accounts are the call
+    | panel's `users` table in database mohaqtzn_call — set
+    | STAFF_TABLE=users and STAFF_DB_CONNECTION=call (a second
+    | connection in panel config/database.php pointing at
+    | mohaqtzn_call). Columns: id, name, username (unique), password
+    | (bcrypt), role admin/staff, extension, status active/inactive,
+    | phone. The panel database ALSO has a `users` table (its own
+    | Laravel users) — that is NOT the staff table, which is why the
+    | controllers scope every staff-table check to STAFF_DB_CONNECTION.
     |
     | If the staff live in the CALL database (mohaqtzn_call) instead of the
     | panel database, also set STAFF_DB_CONNECTION to a second connection
@@ -41,6 +48,9 @@ return [
     |--------------------------------------------------------------------------
     |
     | Staff passwords are checked with Laravel Hash::check (bcrypt) first.
+    | CONFIRMED LIVE 8 Dec 2026: all staff password hashes are 60-char
+    | bcrypt ($2y$ prefix) — MD5 is NOT used, leave
+    | STAFF_ALLOW_LEGACY_MD5=false (the default).
     | If the call panel stored passwords as plain MD5 (32 hex chars),
     | set STAFF_ALLOW_LEGACY_MD5=true and a successful MD5 login will be
     | re-hashed to bcrypt automatically, so staff keep their old password
@@ -59,8 +69,10 @@ return [
     | guardian via the PBX call.php (bridge mode, same as the teacher call
     | in backend_snippets/SETUP_click_to_call.md). Set these in .env:
     |
-    |     PBX_CALL_URL=https://144.79.218.25/call.php
-    |     PBX_CALL_SECRET=<the shared secret from the PBX call.php>
+    |     PBX_CALL_URL=https://pbx.bdtuition.com/call.php
+    |     PBX_CALL_SECRET=<the shared secret from the call panel's
+    |       config/config.php PBX_SECRET — the same secret the call
+    |       panel itself uses>
     |
     | No secret is stored here — if PBX_CALL_SECRET is empty the call
     | endpoint refuses with a clear 503 and the app shows that message.

@@ -20,6 +20,31 @@ use Illuminate\Support\Facades\Validator;
  */
 class StaffAuthController extends Controller
 {
+    /**
+     * Schema builder for the STAFF database (the call DB when
+     * STAFF_DB_CONNECTION is set). The staff table lives in the call
+     * database, NOT the panel database — and the panel database has
+     * its own `users` table, so an unscoped Schema check would read
+     * the WRONG table. Confirmed live 8 Dec 2026: staff accounts are
+     * the call panel's `users` table in mohaqtzn_call (bcrypt).
+     */
+    private function staffSchema()
+    {
+        $conn = config('staff.connection');
+        return $conn
+            ? Schema::connection($conn)
+            : Schema::connection(config('database.default'));
+    }
+
+    /** Query builder bound to the staff connection (for writes). */
+    private function staffDb()
+    {
+        $conn = config('staff.connection');
+        return $conn
+            ? \DB::connection($conn)
+            : \DB::connection(config('database.default'));
+    }
+
     public function login(Request $request)
     {
         $validator = Validator::make($request->all(), [
@@ -35,7 +60,7 @@ class StaffAuthController extends Controller
         }
 
         $table = config('staff.table', 'staff');
-        if (! Schema::hasTable($table)) {
+        if (! $this->staffSchema()->hasTable($table)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Staff accounts are not set up on this server yet. '
@@ -45,7 +70,7 @@ class StaffAuthController extends Controller
 
         $loginCols = array_values(array_intersect(
             config('staff.login_columns', ['username', 'email', 'phone']),
-            Schema::getColumnListing($table)
+            $this->staffSchema()->getColumnListing($table)
         ));
         if (empty($loginCols)) {
             return response()->json([
@@ -117,7 +142,9 @@ class StaffAuthController extends Controller
             && hash_equals(strtolower($stored), md5($plain))) {
             // Direct query update (not via the model) so the model's
             // 'hashed' password cast cannot double-hash the new value.
-            \DB::table(config('staff.table', 'staff'))
+            // Scoped to the STAFF connection — the staff table is not
+            // in the panel database.
+            $this->staffDb()->table(config('staff.table', 'staff'))
                 ->where('id', $staff->id)
                 ->update([$passwordCol => Hash::make($plain)]);
             return true;
@@ -127,7 +154,7 @@ class StaffAuthController extends Controller
 
     private function present(Staff $s): array
     {
-        $cols = Schema::getColumnListing(config('staff.table', 'staff'));
+        $cols = $this->staffSchema()->getColumnListing(config('staff.table', 'staff'));
         $out = ['id' => $s->id];
         foreach (['name', 'username', 'email', 'phone', 'role', 'extension'] as $c) {
             if (in_array($c, $cols, true)) {

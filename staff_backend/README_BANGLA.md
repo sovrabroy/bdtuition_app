@@ -15,17 +15,10 @@ Staff login **আগের call panel-এর staff account** দিয়েই 
 কোনো নতুন staff account বা staff টেবিল বানানো হয় না, কোনো password-ও
 বসানো হয় না।
 
-Panel-এর database-এ গিয়ে একবার চালান:
-
-```sql
-SHOW TABLES LIKE '%staff%';
-```
-
-যে নাম পাবেন (ধরুন `staff`), সেটা panel-এর `.env`-এ বসান:
-
-```
-STAFF_TABLE=staff
-```
+**CONFIRMED LIVE 8 Dec 2026:** staff account হলো call panel-এর
+**`users` টেবিল, `mohaqtzn_call` database-এ** — `STAFF_TABLE=users`,
+`STAFF_DB_CONNECTION=call` বসান। Panel database-এর নিজের `users`
+টেবিলটা আলাদা — ওটা staff নয়।
 
 - টেবিলটা যদি **call database-এ** থাকে (panel database-এ নয়), তাহলে
   `config/database.php`-এ ওই database-এর একটা দ্বিতীয় connection বানিয়ে
@@ -37,7 +30,9 @@ STAFF_TABLE=staff
 on this server yet") — অ্যাপ কখনো ভুয়া login দেখাবে না।
 
 ### Check 2 — Staff password কীভাবে hash করা?
-- **bcrypt হলে কিছু করতে হবে না** — Laravel `Hash::check` দিয়েই মিলবে।
+- **bcrypt — CONFIRMED LIVE 8 Dec 2026:** সব staff password 60-char
+  bcrypt (`$2y$`)। কিছু করতে হবে না, `STAFF_ALLOW_LEGACY_MD5=false`
+  (ডিফল্ট)।
 - **MD5 হলে** `.env`-এ `STAFF_ALLOW_LEGACY_MD5=true` বসান। প্রথম MD5 login
   সফল হলে password আপনা-আপনি bcrypt-এ বদলে যাবে, পরের বার থেকে bcrypt।
 - অন্য কোনো scheme হলে (যেমন plain text) Flint-কে জানান — আন্দাজে বসাবেন না।
@@ -50,6 +45,7 @@ on this server yet") — অ্যাপ কখনো ভুয়া login দ�
 |---|---|
 | `config/staff.php` | `config/staff.php` |
 | `app/Models/Staff.php` | `app/Models/Staff.php` |
+| `app/Models/StaffToken.php` | `app/Models/StaffToken.php` |
 | `app/Http/Controllers/Api/StaffAuthController.php` | `app/Http/Controllers/Api/StaffAuthController.php` |
 | `app/Http/Controllers/Api/StaffController.php` | `app/Http/Controllers/Api/StaffController.php` |
 | `database/migrations/2026_12_07_000001_create_staff_call_notes_table.php` | `database/migrations/` (একই নামে) |
@@ -98,7 +94,7 @@ guardian-requests**)।
   staff-এর নিজের ফোনে ring করে guardian-এর সঙ্গে bridge করে (Issabel)।
   এজন্য `.env`-এ বসাতে হবে:
   ```
-  PBX_CALL_URL=https://144.79.218.25/call.php
+  PBX_CALL_URL=https://pbx.bdtuition.com/call.php
   PBX_CALL_SECRET=<PBX call.php-র shared secret>
   ```
   Secret না থাকলে call 503 দেবে — অ্যাপ ভুয়া call দেখাবে না।

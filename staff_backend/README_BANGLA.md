@@ -50,6 +50,8 @@ Staff login **আগের দুই panel-এর staff account** দিয়�
 | `app/Http/Controllers/Api/StaffController.php` | `app/Http/Controllers/Api/StaffController.php` |
 | `database/migrations/2026_12_07_000001_create_staff_call_notes_table.php` | `database/migrations/` (একই নামে) |
 | `database/migrations/2026_12_08_000001_add_staff_source_to_staff_call_notes_table.php` | `database/migrations/` (একই নামে) |
+| `database/migrations/2026_12_08_000003_create_staff_assignment_comments_table.php` | `database/migrations/` (একই নামে) |
+| `database/migrations/2026_12_08_000004_create_staff_notifications_table.php` | `database/migrations/` (একই নামে) |
 | `routes/staff_api.php` | `routes/staff_api.php` |
 
 ## ধাপ ২ — routes যোগ করুন
@@ -85,10 +87,13 @@ php artisan cache:clear
 php artisan route:list | grep staff
 ```
 
-৩২টা staff route দেখা উচিত (login, logout, profile, dashboard, leads,
+৬৪টা staff route দেখা উচিত (login, logout, profile, dashboard, leads,
 lead detail, status, call-note, **call, approve**, assignments list +
 **create + detail**, tuitions, teachers, **call-logs, demos,
-guardian-requests**, check-ins, আর **My Tuition-এর ১৩টা**)।
+guardian-requests**, check-ins, আর **My Tuition-এর ১৩টা**, আর ৮ Dec
+2026-এর নতুন ২০টা: My Calls stats, assignment edit/delete +
+comments, teacher create/edit/delete/detail/export/CV, requests
+queue, notifications inbox, transactions)।
 
 ## নতুন ফিচার (Call + Manage — একটাই Staff panel, একটাই login)
 

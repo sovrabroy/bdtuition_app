@@ -12,12 +12,12 @@ set -e
 cd ~/panel.bdtuition.com
 
 echo "== 0. PHP syntax check (new/changed files) =="
-for f in app/Http/Controllers/Api/StaffController.php app/Http/Controllers/Api/TeacherCheckInController.php app/Models/TeacherCheckIn.php routes/staff_api.php routes/teacher_checkin_api.php database/migrations/2026_12_08_000002_create_teacher_check_ins_table.php; do
+for f in app/Http/Controllers/Api/StaffController.php app/Http/Controllers/Api/TeacherCheckInController.php app/Models/TeacherCheckIn.php routes/staff_api.php routes/teacher_checkin_api.php database/migrations/2026_12_08_000002_create_teacher_check_ins_table.php database/migrations/2026_12_08_000003_create_staff_assignment_comments_table.php database/migrations/2026_12_08_000004_create_staff_notifications_table.php; do
   [ -f "$f" ] && php -l "$f" || echo "  MISSING $f"
 done
 
 echo "== 1. Files present? =="
-for f in config/staff.php app/Models/Staff.php app/Models/StaffToken.php app/Models/ManageAgent.php app/Models/ManageAdmin.php app/Http/Controllers/Api/StaffAuthController.php app/Http/Controllers/Api/StaffController.php routes/staff_api.php database/migrations/2026_12_07_000001_create_staff_call_notes_table.php database/migrations/2026_12_08_000001_add_staff_source_to_staff_call_notes_table.php app/Http/Controllers/Api/TeacherCheckInController.php app/Models/TeacherCheckIn.php routes/teacher_checkin_api.php database/migrations/2026_12_08_000002_create_teacher_check_ins_table.php; do
+for f in config/staff.php app/Models/Staff.php app/Models/StaffToken.php app/Models/ManageAgent.php app/Models/ManageAdmin.php app/Http/Controllers/Api/StaffAuthController.php app/Http/Controllers/Api/StaffController.php routes/staff_api.php database/migrations/2026_12_07_000001_create_staff_call_notes_table.php database/migrations/2026_12_08_000001_add_staff_source_to_staff_call_notes_table.php database/migrations/2026_12_08_000003_create_staff_assignment_comments_table.php database/migrations/2026_12_08_000004_create_staff_notifications_table.php app/Http/Controllers/Api/TeacherCheckInController.php app/Models/TeacherCheckIn.php routes/teacher_checkin_api.php database/migrations/2026_12_08_000002_create_teacher_check_ins_table.php; do
   [ -f "$f" ] && echo "  OK   $f" || echo "  MISSING $f"
 done
 
@@ -36,16 +36,31 @@ echo "== 4. Migrate (staff + check-in tables only) =="
 php artisan migrate --path=database/migrations/2026_12_07_000001_create_staff_call_notes_table.php --force
 php artisan migrate --path=database/migrations/2026_12_08_000001_add_staff_source_to_staff_call_notes_table.php --force
 php artisan migrate --path=database/migrations/2026_12_08_000002_create_teacher_check_ins_table.php --force
+php artisan migrate --path=database/migrations/2026_12_08_000003_create_staff_assignment_comments_table.php --force
+php artisan migrate --path=database/migrations/2026_12_08_000004_create_staff_notifications_table.php --force
 
 echo "== 5. Clear caches =="
 php artisan config:clear
 php artisan route:clear
 php artisan cache:clear
 
-echo "== 6. Staff routes (expect 32: 19 old + 13 My Tuition) =="
+echo "== 6. Staff routes (expect 64: 44 old + 20 new 8 Dec 2026 — My Calls stats, assignment manage + comments, teacher manage + export/CV, requests queue, notifications, transactions) =="
 php artisan route:list | grep staff
 echo "== 6b. My Tuition routes (expect 13) =="
 php artisan route:list | grep my-tuitions
 echo "== 6c. Teacher check-in route (expect POST /demo/{id}/check-in) =="
 php artisan route:list | grep -E "demo.*check-in|check-in"
+echo "== 7. Guessed tables — VERIFY on this server (8 Dec 2026) =="
+# The new requests/transactions endpoints PROBE these names and return
+# honest empty lists when they do not exist, so a wrong guess never
+# breaks the app — but check what the panel REALLY has and tell the
+# developer, so the probe lists can be corrected:
+#   - guardian-number requests: guardian_number_requests / number_requests / guardian_requests
+#   - transactions: transactions / payments / teacher_payments / receipts / office_costs / expenses / office_expenses
+#   - teacher CV column: teachers.cv / cv_path / cv_file / resume
+#   - call-log statuses seen live: call_logs.status / teacher_call_logs.status
+echo "  SHOW TABLES LIKE '%number_request%'; SHOW TABLES LIKE '%transaction%';"
+echo "  SHOW TABLES LIKE '%payment%'; SHOW TABLES LIKE '%receipt%'; SHOW TABLES LIKE '%expense%'; SHOW TABLES LIKE '%office%';"
+echo "  Run in mysql (panel DB mohaqtzn_wp37 + call DB mohaqtzn_call), or via phpMyAdmin."
+echo "  Also: SHOW COLUMNS FROM teachers LIKE '%cv%'; SELECT DISTINCT status FROM call_logs; SELECT DISTINCT status FROM teacher_call_logs;"
 echo "== done =="

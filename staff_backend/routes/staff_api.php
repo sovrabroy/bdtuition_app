@@ -65,6 +65,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/staff/assignments', [\App\Http\Controllers\Api\StaffController::class, 'assignments']);
     Route::post('/staff/assignments', [\App\Http\Controllers\Api\StaffController::class, 'createAssignment']);
     Route::get('/staff/assignments/{id}', [\App\Http\Controllers\Api\StaffController::class, 'assignmentDetail']);
+    Route::put('/staff/assignments/{id}', [\App\Http\Controllers\Api\StaffController::class, 'updateAssignment']);
+    Route::delete('/staff/assignments/{id}', [\App\Http\Controllers\Api\StaffController::class, 'deleteAssignment']);
+    Route::post('/staff/assignments/{id}/comments', [\App\Http\Controllers\Api\StaffController::class, 'addAssignmentComment']);
+    Route::delete('/staff/assignments/{id}/comments/{commentId}', [\App\Http\Controllers\Api\StaffController::class, 'deleteAssignmentComment']);
     // Cancellation decisions — admin only (the controller returns 403
     // for Manage agents and Call staff).
     Route::post('/staff/assignments/{id}/cancellation/approve', [\App\Http\Controllers\Api\StaffController::class, 'approveCancellation']);
@@ -73,7 +77,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/staff/tuitions',    [\App\Http\Controllers\Api\StaffController::class, 'createTuition']);
     Route::put('/staff/tuitions/{id}', [\App\Http\Controllers\Api\StaffController::class, 'updateTuition']);
     Route::get('/staff/teachers',    [\App\Http\Controllers\Api\StaffController::class, 'teachers']);
+    Route::post('/staff/teachers',    [\App\Http\Controllers\Api\StaffController::class, 'createTeacher']);
+    // GET /staff/teachers/export MUST come before GET /staff/teachers/{id},
+    // or 'export' would be captured as {id}.
+    Route::get('/staff/teachers/export', [\App\Http\Controllers\Api\StaffController::class, 'exportTeachers']);
+    Route::get('/staff/teachers/{id}', [\App\Http\Controllers\Api\StaffController::class, 'teacherDetail']);
+    Route::put('/staff/teachers/{id}', [\App\Http\Controllers\Api\StaffController::class, 'updateTeacher']);
+    Route::delete('/staff/teachers/{id}', [\App\Http\Controllers\Api\StaffController::class, 'deleteTeacher']);
+    Route::get('/staff/teachers/{id}/cv', [\App\Http\Controllers\Api\StaffController::class, 'teacherCv']);
     Route::get('/staff/call-logs',   [\App\Http\Controllers\Api\StaffController::class, 'callLogs']);
+    Route::get('/staff/my-calls/stats', [\App\Http\Controllers\Api\StaffController::class, 'myCallsStats']);
     Route::get('/staff/demos',       [\App\Http\Controllers\Api\StaffController::class, 'demos']);
     // Staff schedules a demo (same demo_schedules table as the teacher
     // POST /demo/schedule flow).
@@ -85,4 +98,19 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/staff/guardian-requests/{id}/approve', [\App\Http\Controllers\Api\StaffController::class, 'guardianRequestApprove']);
     Route::post('/staff/guardian-requests/{id}/reject', [\App\Http\Controllers\Api\StaffController::class, 'guardianRequestReject']);
     Route::post('/staff/guardian-requests/{id}/assign-teacher', [\App\Http\Controllers\Api\StaffController::class, 'guardianRequestAssignTeacher']);
+    // Unified requests queue (tutor + guardian-number requests).
+    Route::get('/staff/requests', [\App\Http\Controllers\Api\StaffController::class, 'requests']);
+    Route::post('/staff/requests/{id}/approve', [\App\Http\Controllers\Api\StaffController::class, 'requestApprove']);
+    Route::post('/staff/requests/{id}/reject', [\App\Http\Controllers\Api\StaffController::class, 'requestReject']);
+    // Staff notifications inbox (real staff_notifications rows only).
+    // GET /staff/notifications/unread-count MUST come before the
+    // POST /staff/notifications/{id}/read route is read as a GET —
+    // they are different methods, but keep the order explicit anyway.
+    Route::get('/staff/notifications', [\App\Http\Controllers\Api\StaffController::class, 'notifications']);
+    Route::get('/staff/notifications/unread-count', [\App\Http\Controllers\Api\StaffController::class, 'notificationsUnreadCount']);
+    Route::post('/staff/notifications/{id}/read', [\App\Http\Controllers\Api\StaffController::class, 'notificationRead']);
+    // Transactions (probed tables only — empty honest list when none exist).
+    Route::get('/staff/transactions', [\App\Http\Controllers\Api\StaffController::class, 'transactions']);
+    Route::get('/staff/transactions/receipts', [\App\Http\Controllers\Api\StaffController::class, 'transactionReceipts']);
+    Route::get('/staff/transactions/office-costs', [\App\Http\Controllers\Api\StaffController::class, 'transactionOfficeCosts']);
 });

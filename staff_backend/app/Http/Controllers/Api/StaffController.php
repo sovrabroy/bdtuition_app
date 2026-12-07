@@ -549,6 +549,9 @@ class StaffController extends Controller
         );
         DB::table('tuitions')->where('id', $request->tuition_id)
             ->update(['status' => 'booked', 'updated_at' => now()]);
+        // Staff inbox: tell the admin + all agents a teacher was
+        // assigned (best-effort — never breaks the assignment).
+        $this->notifyAssignmentCreated($request, (int) $request->tuition_id, (int) $request->teacher_id, $assignmentId);
 
         return response()->json([
             'success' => true,
@@ -618,8 +621,240 @@ class StaffController extends Controller
             || str_contains($status, 'cancel_pending')
             || (isset($a->cancellation_pending) && (bool) $a->cancellation_pending)
             || str_contains(strtolower($comment), 'cancellation pending');
+        // Staff comments on this assignment (staff_assignment_comments
+        // table when migrated; [] before that — never a 500).
+        $out['comments'] = $this->assignmentComments((int) $id);
 
         return response()->json(['success' => true, 'assignment' => $out]);
+    }
+
+    /**
+     * Assignment reports: counts by status (raw status values, as
+     * stored), by month for the last 6 months (created_at when the
+     * column exists, else the assignment `date` column, else empty),
+     * and the total. Read-only — no status is written anywhere here.
+     */
+    private function assignmentReports(): array
+    {
+        $byStatus = [];
+        try {
+            $byStatus = DB::table('assignments')
+                ->selectRaw('status, COUNT(*) as total')
+                ->groupBy('status')->orderByDesc('total')->get()
+                ->map(fn ($r) => ['status' => $r->status, 'total' => (int) $r->total])
+                ->all();
+        } catch (\Throwable $e) {
+            $byStatus = [];
+        }
+        $byMonth = [];
+        $cols = Schema::getColumnListing('assignments');
+        $dateCol = in_array('created_at', $cols, true) ? 'created_at'
+            : (in_array('date', $cols, true) ? 'date' : null);
+        if ($dateCol !== null) {
+            try {
+                $from = now()->subMonths(6)->startOfMonth()->toDateString();
+                $byMonth = DB::table('assignments')
+                    ->selectRaw("DATE_FORMAT($dateCol, '%Y-%m') as month, COUNT(*) as total")
+                    ->whereDate($dateCol, '>=', $from)
+                    ->groupBy('month')->orderBy('month')->get()
+                    ->map(fn ($r) => ['month' => $r->month, 'total' => (int) $r->total])
+                    ->all();
+            } catch (\Throwable $e) {
+                $byMonth = [];
+            }
+        }
+        return [
+            'total' => $this->count('assignments'),
+            'by_status' => $byStatus,
+            'by_month' => $byMonth,
+        ];
+    }
+
+    /**
+     * Edit an assignment: ONLY teacher_id and date/comment may
+     * change. `status` is NEVER writable here — status changes only
+     * via the existing flows (createAssignment sets Booked on assign,
+     * approveCancellation sets Cancelled on admin approval).
+     * Any `status` field in the request is ignored, not applied.
+     */
+    public function updateAssignment(Request $request, int $id)
+    {
+        $validator = Validator::make($request->all(), [
+            'teacher_id' => 'sometimes|required|integer',
+            'date' => 'sometimes|nullable|date',
+            'comment' => 'sometimes|nullable|string|max:1000',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false, 'message' => $validator->errors()->first(),
+            ], 422);
+        }
+        if (! Schema::hasTable('assignments')) {
+            return response()->json(['success' => false, 'message' => 'Assignment not found.'], 404);
+        }
+        $a = DB::table('assignments')->where('id', $id)->first();
+        if (! $a) {
+            return response()->json(['success' => false, 'message' => 'Assignment not found.'], 404);
+        }
+        if ($request->filled('teacher_id')
+            && Schema::hasTable('teachers')
+            && ! DB::table('teachers')->where('id', $request->teacher_id)->exists()) {
+            return response()->json(['success' => false, 'message' => 'Teacher not found.'], 404);
+        }
+        $cols = Schema::getColumnListing('assignments');
+        $row = [];
+        if ($request->filled('teacher_id') && in_array('teacher_id', $cols, true)) {
+            $row['teacher_id'] = (int) $request->teacher_id;
+        }
+        if ($request->has('date') && in_array('date', $cols, true) && $request->date !== null) {
+            $row['date'] = $request->date;
+        }
+        // Comment goes to the assignments.comment column (the legacy
+        // single-comment field) — the threaded staff_assignment_comments
+        // table is for POST /comments, not for this edit.
+        if ($request->has('comment') && $request->comment !== null) {
+            foreach (['comment', 'comments', 'remarks'] as $c) {
+                if (in_array($c, $cols, true)) { $row[$c] = $request->comment; break; }
+            }
+        }
+        if (empty($row)) {
+            return response()->json([
+                'success' => false, 'message' => 'Nothing to update.',
+            ], 422);
+        }
+        if (in_array('updated_at', $cols, true)) $row['updated_at'] = now();
+        DB::table('assignments')->where('id', $id)->update($row);
+        return response()->json(['success' => true, 'message' => 'Assignment updated.']);
+    }
+
+    /**
+     * Delete an assignment row. Refused when the assignment is
+     * cancelled or completed (history that must stay). If its tuition
+     * is Booked because of this assignment, the tuition goes back to
+     * 'available' ONLY when no other assignment exists for it.
+     * Cancelled is NEVER set by hand here — the tuition is only ever
+     * moved Booked -> available, never to cancelled.
+     */
+    public function deleteAssignment(Request $request, int $id)
+    {
+        if (! Schema::hasTable('assignments')) {
+            return response()->json(['success' => false, 'message' => 'Assignment not found.'], 404);
+        }
+        $a = DB::table('assignments')->where('id', $id)->first();
+        if (! $a) {
+            return response()->json(['success' => false, 'message' => 'Assignment not found.'], 404);
+        }
+        $status = strtolower((string) ($a->status ?? ''));
+        if (in_array($status, ['cancelled', 'completed', 'done'], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'A '.$status.' assignment cannot be deleted.',
+            ], 422);
+        }
+        $tuitionId = $a->tuition_id ?? null;
+        DB::table('assignments')->where('id', $id)->delete();
+        if ($tuitionId && Schema::hasTable('tuitions')) {
+            $others = DB::table('assignments')->where('tuition_id', $tuitionId)->exists();
+            if (! $others) {
+                $tuition = DB::table('tuitions')->where('id', $tuitionId)->first();
+                if ($tuition && strtolower((string) ($tuition->status ?? '')) === 'booked') {
+                    DB::table('tuitions')->where('id', $tuitionId)
+                        ->update(['status' => 'available', 'updated_at' => now()]);
+                }
+            }
+        }
+        return response()->json(['success' => true, 'message' => 'Assignment deleted.']);
+    }
+
+    /** Comments on one assignment (new table; [] when not migrated). */
+    private function assignmentComments(int $assignmentId): array
+    {
+        if (! Schema::hasTable('staff_assignment_comments')) return [];
+        try {
+            return DB::table('staff_assignment_comments')
+                ->where('assignment_id', $assignmentId)
+                ->orderBy('id')->get()->all();
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * Add a comment to an assignment. Stored in the
+     * staff_assignment_comments table when it exists; before the
+     * migration runs, it falls back to appending to the legacy
+     * assignments.comment column so the comment is not lost.
+     */
+    public function addAssignmentComment(Request $request, int $id)
+    {
+        $validator = Validator::make($request->all(), [
+            'comment' => 'required|string|max:1000',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false, 'message' => $validator->errors()->first(),
+            ], 422);
+        }
+        if (! Schema::hasTable('assignments')
+            || ! DB::table('assignments')->where('id', $id)->exists()) {
+            return response()->json(['success' => false, 'message' => 'Assignment not found.'], 404);
+        }
+        if (Schema::hasTable('staff_assignment_comments')) {
+            $commentId = (int) DB::table('staff_assignment_comments')->insertGetId([
+                'assignment_id' => $id,
+                'staff_source' => $this->staffSource($request),
+                'staff_id' => $request->user()?->id,
+                'comment' => $request->comment,
+                'created_at' => now(),
+            ]);
+            return response()->json([
+                'success' => true, 'message' => 'Comment added.',
+                'comment_id' => $commentId,
+            ]);
+        }
+        // Pre-migration fallback: append to the legacy comment column.
+        $cols = Schema::getColumnListing('assignments');
+        foreach (['comment', 'comments', 'remarks'] as $c) {
+            if (! in_array($c, $cols, true)) continue;
+            $a = DB::table('assignments')->where('id', $id)->first();
+            $old = (string) ($a->$c ?? '');
+            $new = $old !== '' ? $old."\n".$request->comment : $request->comment;
+            DB::table('assignments')->where('id', $id)->update([$c => $new]);
+            return response()->json(['success' => true, 'message' => 'Comment added.']);
+        }
+        return response()->json([
+            'success' => false,
+            'message' => 'Comments are not set up on this server yet.',
+        ], 503);
+    }
+
+    /**
+     * Delete one assignment comment. Only the staff member who wrote
+     * it (same staff_source + staff_id — ids collide across staff
+     * groups) or a Manage admin may delete; everyone else gets 403.
+     * Legacy comments stored in assignments.comment have no author
+     * and cannot be deleted from here (404 — honest, not faked).
+     */
+    public function deleteAssignmentComment(Request $request, int $id, int $commentId)
+    {
+        if (! Schema::hasTable('staff_assignment_comments')) {
+            return response()->json(['success' => false, 'message' => 'Comment not found.'], 404);
+        }
+        $c = DB::table('staff_assignment_comments')
+            ->where('id', $commentId)->where('assignment_id', $id)->first();
+        if (! $c) {
+            return response()->json(['success' => false, 'message' => 'Comment not found.'], 404);
+        }
+        $isAuthor = $c->staff_source === $this->staffSource($request)
+            && (int) $c->staff_id === (int) ($request->user()?->id ?? 0);
+        if (! $isAuthor && $this->staffSource($request) !== 'manage_admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only the staff member who wrote this comment, or a Manage admin, can delete it.',
+            ], 403);
+        }
+        DB::table('staff_assignment_comments')->where('id', $commentId)->delete();
+        return response()->json(['success' => true, 'message' => 'Comment deleted.']);
     }
 
     /**
@@ -640,51 +875,183 @@ class StaffController extends Controller
      */
     public function callLogs(Request $request)
     {
+        $scoped = $this->scopedCallLogsQuery($request);
+        if ($scoped === null) {
+            return response()->json(['success' => true, 'call_logs' => [], 'filters' => $this->callLogFiltersEcho($request)]);
+        }
+        $q = $scoped['query'];
+        $this->applyCallLogFilters($q, $request, $scoped);
+        $rows = $q->orderByDesc($scoped['table'].'.id')->limit(50)->get();
+        return response()->json([
+            'success' => true,
+            'call_logs' => $this->attachRecordingUrls($rows, $scoped['src']),
+            'filters' => $this->callLogFiltersEcho($request),
+        ]);
+    }
+
+    /**
+     * My Calls stats for the logged-in staff member — same per-source
+     * scoping as callLogs() (manage_agent: own teacher_call_logs rows;
+     * manage_admin: all teacher_call_logs; call staff: own Call-DB
+     * call_logs rows). NEVER leaks across staff members.
+     *
+     * Status meaning (from the call panel's calls.php, which is the
+     * only other reader of these tables): 'Initiated' = the call went
+     * through (green pill), 'Failed' = it did not (red pill). This
+     * backend's own click-to-call writes 'placed', and the wider
+     * answered/completed/success/ok values are counted as ok too.
+     * Any other status value counts in total/today only — never
+     * guessed into ok or failed. `today` uses the Asia/Dhaka date
+     * (the call panel's stats use the PHP day in Asia/Dhaka too).
+     * A missing table returns honest zeros, never a 500.
+     */
+    public function myCallsStats(Request $request)
+    {
+        $zero = ['total' => 0, 'today' => 0, 'ok' => 0, 'failed' => 0];
+        $scoped = $this->scopedCallLogsQuery($request);
+        if ($scoped === null) {
+            return response()->json(['success' => true, 'stats' => $zero]);
+        }
+        $q = $scoped['query'];
+        $dateCol = $scoped['date_column'];
+        $table = $scoped['table'];
+        $today = now('Asia/Dhaka')->toDateString();
+        $okValues = ['initiated', 'placed', 'answered', 'completed', 'success', 'ok'];
+        $failedValues = ['failed'];
+        try {
+            $total = (clone $q)->count();
+            $todayCount = (clone $q)->whereDate($table.'.'.$dateCol, $today)->count();
+            $ok = (clone $q)->whereRaw('LOWER('.$table.'.status) IN ('.implode(',', array_fill(0, count($okValues), '?')).')', $okValues)->count();
+            $failed = (clone $q)->whereRaw('LOWER('.$table.'.status) IN ('.implode(',', array_fill(0, count($failedValues), '?')).')', $failedValues)->count();
+        } catch (\Throwable $e) {
+            return response()->json(['success' => true, 'stats' => $zero]);
+        }
+        return response()->json(['success' => true, 'stats' => [
+            'total' => (int) $total,
+            'today' => (int) $todayCount,
+            'ok' => (int) $ok,
+            'failed' => (int) $failed,
+        ]]);
+    }
+
+    /**
+     * The per-source call-logs query builder, shared by callLogs()
+     * and myCallsStats() so both scope exactly the same way.
+     * Returns null when the scoped table does not exist.
+     * Keys: query, table, src ('manage'|'call'), date_column.
+     * The query selects "<table>.*" so joined tables (tuitions /
+     * leads, used only for the ?search= filter) never collide with
+     * the log row's own columns.
+     */
+    private function scopedCallLogsQuery(Request $request): ?array
+    {
         $source = $this->staffSource($request);
         $user = $request->user();
 
-        if ($source === 'manage_agent') {
-            if (! Schema::hasTable('teacher_call_logs')) {
-                return response()->json(['success' => true, 'call_logs' => []]);
+        if ($source === 'manage_agent' || $source === 'manage_admin') {
+            if (! Schema::hasTable('teacher_call_logs')) return null;
+            $cols = Schema::getColumnListing('teacher_call_logs');
+            $q = DB::table('teacher_call_logs')->select('teacher_call_logs.*');
+            if ($source === 'manage_agent') {
+                if (in_array('caller_type', $cols, true)) $q->where('teacher_call_logs.caller_type', 'agent');
+                if (in_array('caller_id', $cols, true) && $user) $q->where('teacher_call_logs.caller_id', $user->id);
             }
-            $rows = DB::table('teacher_call_logs')
-                ->where('caller_type', 'agent')
-                ->where('caller_id', $user->id)
-                ->orderByDesc('id')->limit(50)->get();
-            return response()->json([
-                'success' => true,
-                'call_logs' => $this->attachRecordingUrls($rows, 'manage'),
-            ]);
+            // Join tuitions for the ?search= filter (tuition code /
+            // guardian name) — never for phone (see applyCallLogFilters).
+            if (in_array('tuition_id', $cols, true) && Schema::hasTable('tuitions')) {
+                $q->leftJoin('tuitions', 'tuitions.id', '=', 'teacher_call_logs.tuition_id');
+            }
+            $dateCol = in_array('call_time', $cols, true) ? 'call_time'
+                : (in_array('created_at', $cols, true) ? 'created_at' : 'id');
+            return ['query' => $q, 'table' => 'teacher_call_logs', 'src' => 'manage', 'date_column' => $dateCol];
         }
 
-        if ($source === 'manage_admin') {
-            if (! Schema::hasTable('teacher_call_logs')) {
-                return response()->json(['success' => true, 'call_logs' => []]);
-            }
-            $rows = DB::table('teacher_call_logs')
-                ->orderByDesc('id')->limit(50)->get();
-            return response()->json([
-                'success' => true,
-                'call_logs' => $this->attachRecordingUrls($rows, 'manage'),
-            ]);
-        }
-
-        // Call staff — unchanged from the first deploy.
+        // Call staff — Call DB call_logs, own staff_id only.
         $callConn = config('staff.connection');
-        if ($callConn && Schema::connection($callConn)->hasTable('call_logs')) {
-            $q = DB::connection($callConn)->table('call_logs')
-                ->orderByDesc('id')->limit(50);
-            $cols = Schema::connection($callConn)->getColumnListing('call_logs');
-            if (in_array('staff_id', $cols, true) && $user) {
-                $q->where('staff_id', $user->id);
-            }
-            return response()->json([
-                'success' => true,
-                'call_logs' => $this->attachRecordingUrls($q->get(), 'call'),
-            ]);
+        if (! $callConn || ! Schema::connection($callConn)->hasTable('call_logs')) return null;
+        $cols = Schema::connection($callConn)->getColumnListing('call_logs');
+        $db = DB::connection($callConn);
+        $q = $db->table('call_logs')->select('call_logs.*');
+        if (in_array('staff_id', $cols, true) && $user) {
+            $q->where('call_logs.staff_id', $user->id);
         }
+        // Join Call-DB leads for the ?search= filter (name / serial).
+        if (in_array('lead_id', $cols, true) && Schema::connection($callConn)->hasTable('leads')) {
+            $q->leftJoin('leads', 'leads.id', '=', 'call_logs.lead_id');
+        }
+        $dateCol = in_array('call_time', $cols, true) ? 'call_time'
+            : (in_array('created_at', $cols, true) ? 'created_at' : 'id');
+        return ['query' => $q, 'table' => 'call_logs', 'src' => 'call', 'date_column' => $dateCol];
+    }
 
-        return response()->json(['success' => true, 'call_logs' => []]);
+    /**
+     * ?search= / ?date= / ?status= on a scoped call-logs query.
+     * search matches teacher/guardian name, tuition code and serial —
+     * NEVER phone (staff may not search by guardian phone, and the
+     * joined tables' phone columns are deliberately not in the list).
+     * date is YYYY-MM-DD on call_time (else created_at). status is a
+     * case-insensitive LIKE so 'Initiated' matches exactly too.
+     */
+    private function applyCallLogFilters($q, Request $request, array $scoped): void
+    {
+        $table = $scoped['table'];
+        if ($request->filled('search')) {
+            $s = '%'.$request->search.'%';
+            $q->where(function ($w) use ($s, $table) {
+                if ($table === 'teacher_call_logs') {
+                    $cols = Schema::getColumnListing('teacher_call_logs');
+                    $first = true;
+                    foreach (['guardian_name', 'teacher_name', 'name', 'caller_name'] as $c) {
+                        if (! in_array($c, $cols, true)) continue;
+                        $first ? $w->where($table.'.'.$c, 'like', $s) : $w->orWhere($table.'.'.$c, 'like', $s);
+                        $first = false;
+                    }
+                    // The tuitions join exists only when teacher_call_logs
+                    // has a tuition_id column (see scopedCallLogsQuery).
+                    if (in_array('tuition_id', $cols, true) && Schema::hasTable('tuitions')) {
+                        $w->orWhere('tuitions.tuition_code', 'like', $s)
+                          ->orWhere('tuitions.gurdian_name', 'like', $s);
+                    }
+                } else {
+                    $callConn = config('staff.connection');
+                    $cols = Schema::connection($callConn)->getColumnListing('call_logs');
+                    $first = true;
+                    foreach (['guardian_name', 'name'] as $c) {
+                        if (! in_array($c, $cols, true)) continue;
+                        $first ? $w->where($table.'.'.$c, 'like', $s) : $w->orWhere($table.'.'.$c, 'like', $s);
+                        $first = false;
+                    }
+                    // The leads join exists only when call_logs has a
+                    // lead_id column (see scopedCallLogsQuery).
+                    if (in_array('lead_id', $cols, true)
+                        && Schema::connection($callConn)->hasTable('leads')) {
+                        $w->orWhere('leads.name', 'like', $s)
+                          ->orWhere('leads.serial_no', 'like', $s)
+                          ->orWhere('leads.class', 'like', $s)
+                          ->orWhere('leads.area', 'like', $s);
+                    }
+                }
+            });
+        }
+        if ($request->filled('date')) {
+            $date = $request->date;
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+                $q->whereDate($table.'.'.$scoped['date_column'], $date);
+            }
+        }
+        if ($request->filled('status')) {
+            $q->where($table.'.status', 'like', '%'.$request->status.'%');
+        }
+    }
+
+    /** Echo of the call-log filters the request actually applied. */
+    private function callLogFiltersEcho(Request $request): array
+    {
+        return [
+            'search' => $request->input('search'),
+            'date' => $request->input('date'),
+            'status' => $request->input('status'),
+        ];
     }
 
     /**
@@ -1324,11 +1691,31 @@ class StaffController extends Controller
     public function assignments(Request $request)
     {
         if (! Schema::hasTable('assignments')) {
+            if ($request->input('view') === 'reports') {
+                return response()->json(['success' => true, 'reports' => [
+                    'total' => 0, 'by_status' => [], 'by_month' => [],
+                ]]);
+            }
             return response()->json(['success' => true, 'assignments' => []]);
         }
 
-        $rows = DB::table('assignments')
-            ->orderByDesc('id')->limit(50)->get();
+        // ?view=reports — summary counts, not a row list.
+        if ($request->input('view') === 'reports') {
+            return response()->json([
+                'success' => true,
+                'reports' => $this->assignmentReports(),
+            ]);
+        }
+
+        $rows = DB::table('assignments');
+        // ?view=complete — status completed/done; cancelled — cancelled.
+        // No status is ever written here; these are read filters only.
+        if ($request->input('view') === 'complete') {
+            $rows->whereRaw('LOWER(status) IN (?, ?)', ['completed', 'done']);
+        } elseif ($request->input('view') === 'cancelled') {
+            $rows->whereRaw('LOWER(status) = ?', ['cancelled']);
+        }
+        $rows = $rows->orderByDesc('id')->limit(50)->get();
 
         $tuitionIds = $rows->pluck('tuition_id')->filter()->unique()->all();
         $teacherIds = $rows->pluck('teacher_id')->filter()->unique()->all();
@@ -1734,8 +2121,22 @@ class StaffController extends Controller
             'id', 'name', 'full_name', 'teacher_name', 'phone', 'phone_number',
             'teacher_code', 'code', 'university', 'department', 'gender',
         ]);
-        $rows = DB::table('teachers')
-            ->select($cols)->orderByDesc('id')->limit(50)->get();
+        $q = DB::table('teachers')->select($cols);
+        if ($request->filled('search')) {
+            $s = '%'.$request->search.'%';
+            $searchCols = array_values(array_intersect(
+                ['name', 'full_name', 'teacher_name', 'teacher_code', 'code', 'university', 'department'],
+                $cols
+            ));
+            if (! empty($searchCols)) {
+                $q->where(function ($w) use ($s, $searchCols) {
+                    foreach ($searchCols as $i => $c) {
+                        $i === 0 ? $w->where($c, 'like', $s) : $w->orWhere($c, 'like', $s);
+                    }
+                });
+            }
+        }
+        $rows = $q->orderByDesc('id')->limit(50)->get();
         // Masked: rows carry phone / phone_number in plain text.
         $rows = $rows->map(fn ($r) => (object) $this->maskPhoneFields((array) $r));
         return response()->json(['success' => true, 'teachers' => $rows]);
@@ -2820,6 +3221,663 @@ class StaffController extends Controller
      * recording lookup needs it); it is masked on every read by
      * attachRecordingUrls(), never returned to staff.
      */
+    // ---- Teacher manage -------------------------------------------------
+    //
+    // Teachers are written ONLY into columns that actually exist
+    // (probed via Schema::getColumnListing) and only from the
+    // whitelist in teacherRowFromInput(). No password column is ever
+    // in the whitelist, and no full phone is ever echoed back —
+    // responses are masked by maskPhoneFields().
+
+    /** Columns staff may write on a teacher row (when they exist). */
+    private array $teacherWritable = [
+        'name', 'full_name', 'teacher_name',
+        'phone', 'phone_number', 'email',
+        'university', 'department', 'gender',
+        'subjects', 'subject', 'education', 'experience',
+        'address', 'city', 'area', 'salary', 'expected_salary',
+        'cv', 'cv_path', 'cv_file', 'resume',
+    ];
+
+    /** Map request input onto the teacher columns that exist. */
+    private function teacherRowFromInput(Request $request): array
+    {
+        if (! Schema::hasTable('teachers')) return [];
+        $cols = Schema::getColumnListing('teachers');
+        $row = [];
+        $map = [
+            'name' => $request->input('name', $request->input('full_name', $request->input('teacher_name'))),
+            'full_name' => $request->input('full_name', $request->input('name', $request->input('teacher_name'))),
+            'teacher_name' => $request->input('teacher_name', $request->input('name', $request->input('full_name'))),
+            'phone' => $request->input('phone', $request->input('phone_number')),
+            'phone_number' => $request->input('phone_number', $request->input('phone')),
+            'email' => $request->input('email'),
+            'university' => $request->input('university'),
+            'department' => $request->input('department'),
+            'gender' => $request->input('gender'),
+            'subjects' => $request->input('subjects', $request->input('subject')),
+            'subject' => $request->input('subject', $request->input('subjects')),
+            'education' => $request->input('education'),
+            'experience' => $request->input('experience'),
+            'address' => $request->input('address'),
+            'city' => $request->input('city'),
+            'area' => $request->input('area'),
+            'salary' => $request->input('salary'),
+            'expected_salary' => $request->input('expected_salary', $request->input('salary')),
+            'cv' => $request->input('cv', $request->input('cv_path', $request->input('cv_url'))),
+            'cv_path' => $request->input('cv_path', $request->input('cv', $request->input('cv_url'))),
+            'cv_file' => $request->input('cv_file', $request->input('cv', $request->input('cv_path'))),
+            'resume' => $request->input('resume', $request->input('cv', $request->input('cv_path'))),
+        ];
+        foreach ($map as $col => $value) {
+            if (in_array($col, $this->teacherWritable, true)
+                && in_array($col, $cols, true)
+                && $value !== null && $value !== '') {
+                $row[$col] = $value;
+            }
+        }
+        return $row;
+    }
+
+    /** One teacher row with masked phone, or null. */
+    private function teacherRow(int $id)
+    {
+        if (! Schema::hasTable('teachers')) return null;
+        $row = DB::table('teachers')->where('id', $id)->first();
+        if (! $row) return null;
+        return (object) $this->maskPhoneFields((array) $row);
+    }
+
+    public function createTeacher(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'name' => 'nullable|string|max:255',
+            'full_name' => 'nullable|string|max:255',
+            'teacher_name' => 'nullable|string|max:255',
+            'phone' => 'nullable|string|max:30',
+            'phone_number' => 'nullable|string|max:30',
+            'email' => 'nullable|email|max:255',
+            'university' => 'nullable|string|max:255',
+            'department' => 'nullable|string|max:255',
+            'gender' => 'nullable|string|max:20',
+            'subjects' => 'nullable|string|max:1000',
+            'education' => 'nullable|string|max:1000',
+            'experience' => 'nullable|string|max:1000',
+            'address' => 'nullable|string|max:500',
+            'city' => 'nullable|string|max:100',
+            'area' => 'nullable|string|max:255',
+            'salary' => 'nullable|string|max:50',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false, 'message' => $validator->errors()->first(),
+            ], 422);
+        }
+        if (! Schema::hasTable('teachers')) {
+            return response()->json([
+                'success' => false, 'message' => 'Teachers are not set up on this server yet.',
+            ], 503);
+        }
+        $name = $request->input('name', $request->input('full_name', $request->input('teacher_name')));
+        if (empty($name)) {
+            return response()->json(['success' => false, 'message' => 'Teacher name is required.'], 422);
+        }
+        // Phone is required when the table has a phone column at all.
+        $cols = Schema::getColumnListing('teachers');
+        $hasPhoneCol = in_array('phone', $cols, true) || in_array('phone_number', $cols, true);
+        if ($hasPhoneCol && empty($request->input('phone', $request->input('phone_number')))) {
+            return response()->json(['success' => false, 'message' => 'Teacher phone is required.'], 422);
+        }
+        $row = $this->teacherRowFromInput($request);
+        if (in_array('created_at', $cols, true)) $row['created_at'] = now();
+        if (in_array('updated_at', $cols, true)) $row['updated_at'] = now();
+        $id = (int) DB::table('teachers')->insertGetId($row);
+        return response()->json([
+            'success' => true, 'message' => 'Teacher created.',
+            'teacher_id' => $id,
+            // Masked: the phone just submitted is NOT echoed back full.
+            'teacher' => $this->teacherRow($id),
+        ]);
+    }
+
+    public function updateTeacher(Request $request, int $id)
+    {
+        $validator = Validator::make($request->all(), [
+            'name' => 'nullable|string|max:255',
+            'full_name' => 'nullable|string|max:255',
+            'teacher_name' => 'nullable|string|max:255',
+            'phone' => 'nullable|string|max:30',
+            'phone_number' => 'nullable|string|max:30',
+            'email' => 'nullable|email|max:255',
+            'university' => 'nullable|string|max:255',
+            'department' => 'nullable|string|max:255',
+            'gender' => 'nullable|string|max:20',
+            'subjects' => 'nullable|string|max:1000',
+            'education' => 'nullable|string|max:1000',
+            'experience' => 'nullable|string|max:1000',
+            'address' => 'nullable|string|max:500',
+            'city' => 'nullable|string|max:100',
+            'area' => 'nullable|string|max:255',
+            'salary' => 'nullable|string|max:50',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false, 'message' => $validator->errors()->first(),
+            ], 422);
+        }
+        if (! $this->teacherRow($id)) {
+            return response()->json(['success' => false, 'message' => 'Teacher not found.'], 404);
+        }
+        $row = $this->teacherRowFromInput($request);
+        if (empty($row)) {
+            return response()->json(['success' => false, 'message' => 'Nothing to update.'], 422);
+        }
+        if (Schema::hasColumn('teachers', 'updated_at')) $row['updated_at'] = now();
+        DB::table('teachers')->where('id', $id)->update($row);
+        return response()->json([
+            'success' => true, 'message' => 'Teacher updated.',
+            'teacher' => $this->teacherRow($id),
+        ]);
+    }
+
+    /**
+     * Teacher detail, including CV fields when the columns exist
+     * (education, experience, subjects, cv / cv_path / cv_file /
+     * resume). Only columns that actually exist are returned — the
+     * row is returned as stored, with the phone masked.
+     */
+    public function teacherDetail(Request $request, int $id)
+    {
+        $teacher = $this->teacherRow($id);
+        if (! $teacher) {
+            return response()->json(['success' => false, 'message' => 'Teacher not found.'], 404);
+        }
+        return response()->json(['success' => true, 'teacher' => $teacher]);
+    }
+
+    /**
+     * Delete a teacher — only when they have no ACTIVE assignment.
+     * An assignment counts as active unless its status is cancelled
+     * (a missing/empty status is treated as active, the safe side).
+     */
+    public function deleteTeacher(Request $request, int $id)
+    {
+        if (! $this->teacherRow($id)) {
+            return response()->json(['success' => false, 'message' => 'Teacher not found.'], 404);
+        }
+        if (Schema::hasTable('assignments')) {
+            $active = DB::table('assignments')->where('teacher_id', $id)
+                ->where(function ($w) {
+                    $w->whereNull('status')->orWhereRaw('LOWER(status) != ?', ['cancelled']);
+                })->exists();
+            if ($active) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This teacher has an active assignment and cannot be deleted.',
+                ], 422);
+            }
+        }
+        DB::table('teachers')->where('id', $id)->delete();
+        return response()->json(['success' => true, 'message' => 'Teacher deleted.']);
+    }
+
+    /**
+     * CSV download of the teacher list, masked phones, same ?search=
+     * filter as GET /staff/teachers (name / code / university /
+     * department — never phone). Only columns that exist are exported.
+     */
+    public function exportTeachers(Request $request)
+    {
+        if (! Schema::hasTable('teachers')) {
+            return response()->json(['success' => true, 'teachers' => []]);
+        }
+        $cols = $this->existingColumns('teachers', [
+            'id', 'name', 'full_name', 'teacher_name', 'phone', 'phone_number',
+            'teacher_code', 'code', 'university', 'department', 'gender',
+            'subjects', 'education', 'experience',
+        ]);
+        $q = DB::table('teachers')->select($cols);
+        if ($request->filled('search')) {
+            $s = '%'.$request->search.'%';
+            $searchCols = array_values(array_intersect(
+                ['name', 'full_name', 'teacher_name', 'teacher_code', 'code', 'university', 'department'],
+                $cols
+            ));
+            if (! empty($searchCols)) {
+                $q->where(function ($w) use ($s, $searchCols) {
+                    foreach ($searchCols as $i => $c) {
+                        $i === 0 ? $w->where($c, 'like', $s) : $w->orWhere($c, 'like', $s);
+                    }
+                });
+            }
+        }
+        $rows = $q->orderByDesc('id')->limit(500)->get()
+            ->map(fn ($r) => $this->maskPhoneFields((array) $r));
+        $headers = $cols;
+        return response()->streamDownload(function () use ($rows, $headers) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, $headers);
+            foreach ($rows as $r) {
+                $line = [];
+                foreach ($headers as $h) $line[] = $r[$h] ?? '';
+                fputcsv($out, $line);
+            }
+            fclose($out);
+        }, 'teachers.csv', ['Content-Type' => 'text/csv']);
+    }
+
+    /**
+     * A teacher's CV file. Returns {cv_url} with the stored path
+     * verbatim when a CV column (cv / cv_path / cv_file / resume)
+     * holds a value — else 404 'No CV on file'. A URL is NEVER
+     * fabricated: if nothing is stored, the app shows 'No CV on file'.
+     */
+    public function teacherCv(Request $request, int $id)
+    {
+        $teacher = $this->teacherRow($id);
+        if (! $teacher) {
+            return response()->json(['success' => false, 'message' => 'Teacher not found.'], 404);
+        }
+        $arr = (array) $teacher;
+        foreach (['cv_url', 'cv', 'cv_path', 'cv_file', 'resume'] as $c) {
+            if (! empty($arr[$c])) {
+                return response()->json(['success' => true, 'cv_url' => (string) $arr[$c]]);
+            }
+        }
+        return response()->json([
+            'success' => false, 'message' => 'No CV on file for this teacher.',
+        ], 404);
+    }
+
+    // ---- Requests queue ---------------------------------------------------
+    //
+    // Unified queue: tutor requests (guardian_tutor_requests) PLUS
+    // guardian-number requests, probed in this order:
+    // guardian_number_requests, number_requests, guardian_requests.
+    // Those table names are GUESSED — no such table was found in this
+    // repo, so if none exists the endpoint honestly returns only
+    // tutor requests with 'guardian_number_requests_available': false
+    // and the app shows an empty state for that kind. Verify the real
+    // table name on the live server after deploy (see deploy.sh §7).
+
+    /** First guardian-number-request table that exists, or null. */
+    private function guardianNumberRequestsTable(): ?string
+    {
+        foreach (['guardian_number_requests', 'number_requests', 'guardian_requests'] as $t) {
+            if (Schema::hasTable($t)) return $t;
+        }
+        return null;
+    }
+
+    /** Guardian names/phones (masked) for a set of guardian ids. */
+    private function guardianNamesFor(array $guardianIds)
+    {
+        if (empty($guardianIds) || ! Schema::hasTable('guardians')) return collect();
+        try {
+            $cols = Schema::getColumnListing('guardians');
+            $select = array_values(array_intersect(['id', 'name', 'phone', 'phone_number'], $cols));
+            if (empty($select)) return collect();
+            return DB::table('guardians')->whereIn('id', $guardianIds)
+                ->get($select)->keyBy('id');
+        } catch (\Throwable $e) {
+            return collect();
+        }
+    }
+
+    public function requests(Request $request)
+    {
+        $kindFilter = $request->input('kind');
+        $statusFilter = $request->input('status');
+        $rows = [];
+        $numberTable = $this->guardianNumberRequestsTable();
+
+        if (($kindFilter === null || $kindFilter === 'tutor') && Schema::hasTable('guardian_tutor_requests')) {
+            $q = DB::table('guardian_tutor_requests');
+            if ($statusFilter !== null && $statusFilter !== '') $q->where('status', $statusFilter);
+            $tutorRows = $q->orderByDesc('id')->limit(50)->get();
+            $guardians = $this->guardianNamesFor($tutorRows->pluck('guardian_id')->filter()->unique()->all());
+            foreach ($tutorRows as $r) {
+                $g = $guardians->get($r->guardian_id ?? 0);
+                $rows[] = [
+                    'id' => 'tutor:'.$r->id,
+                    'request_id' => (int) $r->id,
+                    'kind' => 'tutor',
+                    'guardian_name' => $g->name ?? null,
+                    'guardian_phone' => $g ? $this->maskPhone($g->phone ?? $g->phone_number ?? null) : null,
+                    'subject' => $r->subjects ?? null,
+                    'class' => $r->student_class ?? null,
+                    'area' => trim(implode(', ', array_filter([$r->area ?? null, $r->city ?? null])), ', ') ?: null,
+                    'status' => $r->status ?? null,
+                    'created_at' => $r->created_at ?? null,
+                ];
+            }
+        }
+
+        if (($kindFilter === null || $kindFilter === 'guardian_number') && $numberTable !== null) {
+            $cols = Schema::getColumnListing($numberTable);
+            $q = DB::table($numberTable);
+            if ($statusFilter !== null && $statusFilter !== '' && in_array('status', $cols, true)) {
+                $q->where('status', $statusFilter);
+            }
+            $numRows = $q->orderByDesc('id')->limit(50)->get();
+            $guardians = $this->guardianNamesFor(
+                $numRows->map(fn ($r) => $r->guardian_id ?? null)->filter()->unique()->all()
+            );
+            foreach ($numRows as $r) {
+                $arr = (array) $r;
+                $g = $guardians->get($r->guardian_id ?? 0);
+                $name = $arr['guardian_name'] ?? $arr['name'] ?? ($g->name ?? null);
+                // Masked: a number request IS a guardian phone number.
+                $phone = $arr['guardian_phone'] ?? $arr['phone'] ?? $arr['number']
+                    ?? ($g->phone ?? $g->phone_number ?? null);
+                $rows[] = [
+                    'id' => 'guardian_number:'.$r->id,
+                    'request_id' => (int) $r->id,
+                    'kind' => 'guardian_number',
+                    'guardian_name' => $name,
+                    'guardian_phone' => $this->maskPhone($phone),
+                    'subject' => $arr['reason'] ?? $arr['note'] ?? 'Guardian number request',
+                    'class' => null,
+                    'area' => $arr['area'] ?? $arr['city'] ?? null,
+                    'status' => $arr['status'] ?? null,
+                    'created_at' => $arr['created_at'] ?? null,
+                ];
+            }
+        }
+
+        // Newest first across both kinds.
+        usort($rows, fn ($a, $b) => strcmp((string) ($b['created_at'] ?? ''), (string) ($a['created_at'] ?? '')));
+        return response()->json([
+            'success' => true,
+            'requests' => array_slice($rows, 0, 50),
+            'guardian_number_requests_available' => $numberTable !== null,
+            'guardian_number_requests_table' => $numberTable,
+        ]);
+    }
+
+    /**
+     * Approve / reject one queue row. The {id} is 'tutor:12' or
+     * 'guardian_number:12' (a plain number means tutor, as before).
+     * Tutor: pending -> processing / rejected (same as the existing
+     * guardianRequestApprove/Reject). Guardian-number: pending ->
+     * approved / rejected, when that table has a status column.
+     * 404 when the kind/table/row is unavailable — never faked.
+     */
+    public function requestApprove(Request $request, string $id)
+    {
+        return $this->requestDecision($request, $id, true);
+    }
+
+    public function requestReject(Request $request, string $id)
+    {
+        return $this->requestDecision($request, $id, false);
+    }
+
+    private function requestDecision(Request $request, string $id, bool $approve)
+    {
+        [$kind, $num] = $this->parseRequestId($id);
+        if ($kind === 'tutor') {
+            if (! Schema::hasTable('guardian_tutor_requests')) {
+                return response()->json(['success' => false, 'message' => 'Request not found.'], 404);
+            }
+            $req = DB::table('guardian_tutor_requests')->where('id', $num)->first();
+            if (! $req) {
+                return response()->json(['success' => false, 'message' => 'Request not found.'], 404);
+            }
+            if (strtolower((string) ($req->status ?? '')) !== 'pending') {
+                return response()->json([
+                    'success' => false, 'message' => 'Only a pending request can be decided.',
+                ], 422);
+            }
+            $update = ['status' => $approve ? 'processing' : 'rejected'];
+            if (Schema::hasColumn('guardian_tutor_requests', 'updated_at')) $update['updated_at'] = now();
+            DB::table('guardian_tutor_requests')->where('id', $num)->update($update);
+            return response()->json([
+                'success' => true,
+                'message' => $approve ? 'Request approved — now processing.' : 'Request rejected.',
+            ]);
+        }
+        // Guardian-number request.
+        $table = $this->guardianNumberRequestsTable();
+        if ($table === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Guardian number requests are not set up on this server.',
+            ], 404);
+        }
+        if (! in_array('status', Schema::getColumnListing($table), true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This request has no status to update.',
+            ], 422);
+        }
+        $req = DB::table($table)->where('id', $num)->first();
+        if (! $req) {
+            return response()->json(['success' => false, 'message' => 'Request not found.'], 404);
+        }
+        if (strtolower((string) ($req->status ?? '')) !== 'pending') {
+            return response()->json([
+                'success' => false, 'message' => 'Only a pending request can be decided.',
+            ], 422);
+        }
+        $update = ['status' => $approve ? 'approved' : 'rejected'];
+        if (Schema::hasColumn($table, 'updated_at')) $update['updated_at'] = now();
+        DB::table($table)->where('id', $num)->update($update);
+        return response()->json([
+            'success' => true,
+            'message' => $approve ? 'Guardian number request approved.' : 'Guardian number request rejected.',
+        ]);
+    }
+
+    /** 'tutor:12' / 'guardian_number:12' / plain '12' -> [kind, id]. */
+    private function parseRequestId(string $id): array
+    {
+        if (str_contains($id, ':')) {
+            [$kind, $num] = explode(':', $id, 2);
+            if (in_array($kind, ['tutor', 'guardian_number'], true) && is_numeric($num)) {
+                return [$kind, (int) $num];
+            }
+        }
+        return is_numeric($id) ? ['tutor', (int) $id] : ['tutor', 0];
+    }
+
+    // ---- Staff notifications inbox ----------------------------------------
+    //
+    // DECISION (8 Dec 2026): only REAL rows in staff_notifications are
+    // listed. Pending guardian_tutor_requests are NOT synthesized into
+    // notifications — they already have their own queue
+    // (GET /staff/requests and GET /staff/guardian-requests), and
+    // synthesizing them would make "mark as read" dishonest (there
+    // would be no row to mark, so the read endpoint would have to
+    // 404 or pretend). Real rows are written by notifyStaff() when an
+    // assignment is created (see notifyAssignmentCreated below).
+    // A row with staff_id NULL is a broadcast to every staff member
+    // of that staff_source; a row with a staff_id is for that person
+    // only. A Call user id and a Manage agent id can collide, so the
+    // source is always part of the scope.
+
+    /** Rows visible to this login (own + broadcasts of their source). */
+    private function notificationsQuery(Request $request)
+    {
+        $source = $this->staffSource($request);
+        $userId = (int) ($request->user()?->id ?? 0);
+        return DB::table('staff_notifications')
+            ->where('staff_source', $source)
+            ->where(function ($w) use ($userId) {
+                $w->whereNull('staff_id')->orWhere('staff_id', $userId);
+            });
+    }
+
+    public function notifications(Request $request)
+    {
+        if (! Schema::hasTable('staff_notifications')) {
+            return response()->json(['success' => true, 'notifications' => []]);
+        }
+        $q = $this->notificationsQuery($request);
+        if ($request->input('unread_only') == '1') {
+            $q->where('is_read', 0);
+        }
+        $rows = $q->orderBy('is_read')->orderByDesc('id')->limit(50)->get();
+        return response()->json(['success' => true, 'notifications' => $rows]);
+    }
+
+    public function notificationRead(Request $request, int $id)
+    {
+        if (! Schema::hasTable('staff_notifications')) {
+            return response()->json(['success' => false, 'message' => 'Notification not found.'], 404);
+        }
+        $row = $this->notificationsQuery($request)->where('staff_notifications.id', $id)->first();
+        if (! $row) {
+            return response()->json(['success' => false, 'message' => 'Notification not found.'], 404);
+        }
+        DB::table('staff_notifications')->where('id', $id)->update(['is_read' => 1]);
+        return response()->json(['success' => true, 'message' => 'Notification marked as read.']);
+    }
+
+    public function notificationsUnreadCount(Request $request)
+    {
+        if (! Schema::hasTable('staff_notifications')) {
+            return response()->json(['success' => true, 'unread_count' => 0]);
+        }
+        $count = (clone $this->notificationsQuery($request))->where('is_read', 0)->count();
+        return response()->json(['success' => true, 'unread_count' => (int) $count]);
+    }
+
+    /**
+     * Best-effort insert into staff_notifications. Never throws and
+     * never breaks the caller (assignment creation must succeed even
+     * if the notifications table is not migrated yet).
+     */
+    private function notifyStaff(string $source, ?int $staffId, string $title, string $body, string $kind, ?string $relatedType = null, ?int $relatedId = null): void
+    {
+        try {
+            if (! Schema::hasTable('staff_notifications')) return;
+            $cols = Schema::getColumnListing('staff_notifications');
+            $row = [];
+            if (in_array('staff_source', $cols, true)) $row['staff_source'] = $source;
+            if (in_array('staff_id', $cols, true)) $row['staff_id'] = $staffId;
+            if (in_array('title', $cols, true)) $row['title'] = $title;
+            if (in_array('body', $cols, true)) $row['body'] = $body;
+            if (in_array('kind', $cols, true)) $row['kind'] = $kind;
+            if (in_array('related_type', $cols, true)) $row['related_type'] = $relatedType;
+            if (in_array('related_id', $cols, true)) $row['related_id'] = $relatedId;
+            if (in_array('is_read', $cols, true)) $row['is_read'] = 0;
+            if (in_array('created_at', $cols, true)) $row['created_at'] = now();
+            if (! empty($row)) DB::table('staff_notifications')->insert($row);
+        } catch (\Throwable $e) {
+            // Notifications are best-effort; log and move on.
+            Log::warning('staff notify failed', ['error' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * Assignment-created inbox rows: one for the Manage admin (the
+     * admin table's id when known, else a manage_admin broadcast)
+     * and one broadcast for all Manage agents. Call staff do not get
+     * one — assignments are a Manage-side workflow.
+     */
+    private function notifyAssignmentCreated(Request $request, int $tuitionId, int $teacherId, int $assignmentId): void
+    {
+        $adminId = null;
+        try {
+            if (Schema::hasTable('admin')) {
+                $admin = DB::table('admin')->orderBy('id')->first();
+                $adminId = $admin ? (int) $admin->id : null;
+            }
+        } catch (\Throwable $e) {
+            $adminId = null;
+        }
+        $by = $this->staffDisplayName($request);
+        $title = 'Teacher assigned';
+        $body = $by.' assigned a teacher to tuition #'.$tuitionId.' (assignment #'.$assignmentId.'). The lead is now Booked.';
+        $this->notifyStaff('manage_admin', $adminId, $title, $body, 'assignment_created', 'assignment', $assignmentId);
+        $this->notifyStaff('manage_agent', null, $title, $body, 'assignment_created', 'assignment', $assignmentId);
+    }
+
+    // ---- Transactions -------------------------------------------------------
+    //
+    // The transaction tables are GUESSED — no transactions / payments /
+    // receipts / expenses table was found in this repo, so the real
+    // table names and columns are UNVERIFIED. Every candidate is
+    // probed with Schema::hasTable and only columns that exist are
+    // read; the response lists 'sources_available' so the app (and
+    // the deployer) can see exactly what was found. When nothing
+    // exists the list is honestly empty — amounts are NEVER invented.
+    // Verify the real table names on the live server after deploy
+    // (see deploy.sh §7).
+
+    /** Read unified rows from whichever of $tables exist. */
+    private function transactionRows(array $tables): array
+    {
+        $rows = [];
+        $found = [];
+        foreach ($tables as $table) {
+            if (! Schema::hasTable($table)) continue;
+            $found[] = $table;
+            try {
+                $cols = Schema::getColumnListing($table);
+                $select = array_values(array_intersect(
+                    ['id', 'title', 'name', 'purpose', 'description', 'reason',
+                     'amount', 'total', 'price', 'cost', 'status',
+                     'date', 'paid_at', 'created_at', 'phone', 'phone_number',
+                     'guardian_number', 'gurdian_number'],
+                    $cols
+                ));
+                if (empty($select)) continue;
+                $q = DB::table($table)->select($select)->orderByDesc('id')->limit(50)->get();
+                foreach ($q as $r) {
+                    $arr = $this->maskPhoneFields((array) $r);
+                    $rows[] = [
+                        'id' => $table.':'.($arr['id'] ?? ''),
+                        'record_id' => $arr['id'] ?? null,
+                        'kind' => $table,
+                        'title' => $arr['title'] ?? $arr['name'] ?? $arr['purpose'] ?? $arr['description'] ?? $arr['reason'] ?? null,
+                        'amount' => $arr['amount'] ?? $arr['total'] ?? $arr['price'] ?? $arr['cost'] ?? null,
+                        'status' => $arr['status'] ?? null,
+                        'date' => $arr['date'] ?? $arr['paid_at'] ?? $arr['created_at'] ?? null,
+                    ];
+                }
+            } catch (\Throwable $e) {
+                continue;
+            }
+        }
+        usort($rows, fn ($a, $b) => strcmp((string) ($b['date'] ?? ''), (string) ($a['date'] ?? '')));
+        return ['rows' => array_slice($rows, 0, 50), 'sources_available' => $found];
+    }
+
+    public function transactions(Request $request)
+    {
+        $result = $this->transactionRows([
+            'transactions', 'payments', 'teacher_payments',
+            'receipts', 'office_costs', 'expenses',
+        ]);
+        return response()->json([
+            'success' => true,
+            'transactions' => $result['rows'],
+            'sources_available' => $result['sources_available'],
+        ]);
+    }
+
+    public function transactionReceipts(Request $request)
+    {
+        $result = $this->transactionRows(['receipts', 'payments']);
+        return response()->json([
+            'success' => true,
+            'receipts' => $result['rows'],
+            'sources_available' => $result['sources_available'],
+        ]);
+    }
+
+    public function transactionOfficeCosts(Request $request)
+    {
+        $result = $this->transactionRows(['office_costs', 'expenses', 'office_expenses']);
+        return response()->json([
+            'success' => true,
+            'office_costs' => $result['rows'],
+            'sources_available' => $result['sources_available'],
+        ]);
+    }
+
     private function logCall(Request $request, int $tuitionId, string $guardianNumber, string $status): ?int
     {
         $user = $request->user();

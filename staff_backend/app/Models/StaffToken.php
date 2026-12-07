@@ -25,6 +25,14 @@ use Laravel\Sanctum\PersonalAccessToken;
  */
 class StaffToken extends PersonalAccessToken
 {
+    /**
+     * Same table as Sanctum's own token model. This Sanctum version
+     * does NOT set $table on PersonalAccessToken (it relies on the
+     * class-name convention), so a subclass would otherwise resolve
+     * to a non-existent `staff_tokens` table.
+     */
+    protected $table = 'personal_access_tokens';
+
     public function __construct(array $attributes = [])
     {
         // Set BEFORE parent::__construct: Eloquent only keeps a

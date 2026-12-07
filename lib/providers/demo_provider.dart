@@ -39,6 +39,15 @@ class DemoProvider with ChangeNotifier {
     _demos = await _storage.loadDemos();
     _isLoading = false;
     notifyListeners();
+    // Best-effort: push any check-ins that were saved while offline.
+    await syncPendingCheckIns();
+  }
+
+  /// Reloads the local store without triggering another sync pass (used
+  /// inside the sync loop itself so it cannot recurse).
+  Future<void> _reloadLocal() async {
+    _demos = await _storage.loadDemos();
+    notifyListeners();
   }
 
   Future<void> addDemo(DemoClass demo) async {
@@ -179,9 +188,63 @@ class DemoProvider with ChangeNotifier {
     await load();
   }
 
-  Future<void> addCheckIn(String demoId, CheckIn checkIn) async {
+  /// Records a check-in locally AND syncs it to the server (best-effort).
+  /// The local copy is always kept as the offline fallback; when the server
+  /// accepts the POST the local record is marked synced with the server id.
+  /// Returns true when the server stored it, false when it is local-only
+  /// (offline, or the demo has no server id yet) — the caller shows that
+  /// honestly instead of claiming a sync that did not happen.
+  Future<bool> addCheckIn(String demoId, CheckIn checkIn) async {
     await _storage.addCheckIn(demoId, checkIn);
-    await load();
+    await _reloadLocal();
+    final demo = _demos.where((d) => d.id == demoId).firstOrNull;
+    if (demo == null || demo.serverId == null) return false;
+    return await _syncOneCheckIn(demo, checkIn);
+  }
+
+  /// POSTs one already-saved check-in. On success marks it synced locally.
+  Future<bool> _syncOneCheckIn(DemoClass demo, CheckIn checkIn) async {
+    try {
+      final res = await _api.postDemoCheckIn(
+        demoId: demo.serverId!,
+        lat: checkIn.latitude,
+        lng: checkIn.longitude,
+        accuracy: checkIn.accuracy,
+        distanceM: checkIn.distanceFromGuardian,
+        isMock: checkIn.isMockLocation,
+        isRooted: checkIn.isRooted,
+        isDeveloperMode: checkIn.isDeveloperMode,
+        isRealDevice: checkIn.isRealDevice,
+        selfiePath: checkIn.selfiePath,
+      );
+      final data = res.data;
+      if (data is Map && data['success'] == true) {
+        final sid = (data['check_in_id'] as num?)?.toInt();
+        await _storage.updateCheckIn(
+            demo.id, checkIn.copyWith(synced: true, serverId: sid));
+        await _reloadLocal();
+        return true;
+      }
+      _lastError =
+          (data is Map ? data['message'] : null)?.toString() ??
+              'Check-in saved on device but not synced to server.';
+      return false;
+    } catch (_) {
+      _lastError = 'Check-in saved on device but not synced (no connection).';
+      return false;
+    }
+  }
+
+  /// Retries every unsynced check-in of every server-backed demo. Called
+  /// from [load] so opening the demo dashboard flushes the offline queue.
+  /// Silently skips failures — the local copies stay until a later retry.
+  Future<void> syncPendingCheckIns() async {
+    for (final demo in List<DemoClass>.from(_demos)) {
+      if (demo.serverId == null) continue;
+      for (final c in demo.checkIns.where((c) => !c.synced)) {
+        await _syncOneCheckIn(demo, c);
+      }
+    }
   }
 
   Future<void> completeDemo(String demoId) async {

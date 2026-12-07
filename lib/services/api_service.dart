@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
@@ -377,6 +379,65 @@ class ApiService {
   /// Ask the backend to send a fresh OTP to the guardian's phone.
   Future<Response> resendDemoOtp(int demoId) async {
     return await _dio.post(ApiConfig.demoResendOtp(demoId));
+  }
+
+  /// Sync one teacher check-in to the server (POST /demo/{id}/check-in).
+  /// Sends live GPS + accuracy + the client-measured distance + all
+  /// anti-fraud flags. The server re-computes distance/genuine itself from
+  /// the guardian's pinned coordinates, so a faked client distance is caught.
+  /// When [selfiePath] points to a real file it is uploaded as multipart
+  /// `selfie`; otherwise a plain JSON body is sent. Returns the raw response
+  /// — the caller decides what "synced" means from `success == true`.
+  Future<Response> postDemoCheckIn({
+    required int demoId,
+    required double lat,
+    required double lng,
+    required double accuracy,
+    double? distanceM,
+    bool isMock = false,
+    bool isRooted = false,
+    bool isDeveloperMode = false,
+    bool isRealDevice = true,
+    String? selfiePath,
+  }) async {
+    final selfieFile =
+        selfiePath != null && selfiePath.isNotEmpty ? File(selfiePath) : null;
+    if (selfieFile != null && await selfieFile.exists()) {
+      final form = FormData.fromMap({
+        'lat': lat,
+        'lng': lng,
+        'accuracy': accuracy,
+        'distance_m': ?distanceM,
+        'is_mock': isMock,
+        'is_rooted': isRooted,
+        'is_developer_mode': isDeveloperMode,
+        'is_real_device': isRealDevice,
+        'selfie': await MultipartFile.fromFile(
+          selfieFile.path,
+          filename: selfieFile.path.split('/').last,
+        ),
+      });
+      return await _dio.post(ApiConfig.demoCheckIn(demoId), data: form);
+    }
+    return await _dio.post(ApiConfig.demoCheckIn(demoId), data: {
+      'lat': lat,
+      'lng': lng,
+      'accuracy': accuracy,
+      'distance_m': ?distanceM,
+      'is_mock': isMock,
+      'is_rooted': isRooted,
+      'is_developer_mode': isDeveloperMode,
+      'is_real_device': isRealDevice,
+    });
+  }
+
+  /// Staff view of teacher check-ins (server-computed genuine-visit flag).
+  Future<Response> getStaffCheckIns({int? demoId, int? tuitionId}) async {
+    final query = <String, dynamic>{
+      'demo_id': ?demoId,
+      'tuition_id': ?tuitionId,
+    };
+    return await _dio.get(ApiConfig.staffCheckIns, queryParameters: query);
   }
 
   /// Report the teacher's current location to the rolling 30-day log. Called

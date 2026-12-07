@@ -392,18 +392,157 @@ class StaffController extends Controller
         return response()->json(['success' => true, 'call_logs' => []]);
     }
 
-    /** Scheduled demo/visit verifications, when a demo table exists. */
+    /**
+     * Scheduled demo/visit verifications (Fix 3).
+     *
+     * The real table is `demo_schedules` (with `demo_otps` for OTP status),
+     * NOT the guessed `demos` / `demo_classes` / `demo_verifications` tables
+     * the old code probed — that probe never matched, so this endpoint
+     * always returned 0. Now demo_schedules is read first with defensive
+     * column fallbacks (only columns that actually exist are selected), the
+     * latest OTP status is joined from demo_otps when that table exists,
+     * and per-demo check-in / genuine-visit counts are attached from
+     * teacher_check_ins when it exists. The old tables are kept only as a
+     * last-resort fallback.
+     */
     public function demos(Request $request)
     {
+        if (Schema::hasTable('demo_schedules')) {
+            $cols = $this->existingColumns('demo_schedules', [
+                'id', 'teacher_id', 'tutor_id', 'tuition_id', 'assignment_id',
+                'scheduled_at', 'guardian_lat', 'guardian_lng',
+                'teacher_lat', 'teacher_lng', 'status', 'otp_status',
+                'notes', 'created_at', 'updated_at',
+            ]);
+            $q = DB::table('demo_schedules')->select($cols);
+
+            // Latest OTP status per demo (demo_otps.demo_schedule_id or
+            // demo_id — whichever column the live table uses).
+            if (Schema::hasTable('demo_otps')) {
+                $otpCols = Schema::getColumnListing('demo_otps');
+                $fk = in_array('demo_schedule_id', $otpCols, true)
+                    ? 'demo_schedule_id'
+                    : (in_array('demo_id', $otpCols, true) ? 'demo_id' : null);
+                $statusCol = in_array('status', $otpCols, true) ? 'status' : null;
+                if ($fk !== null && $statusCol !== null) {
+                    $q->leftJoin(
+                        DB::raw('(SELECT '.$fk.', MAX(id) AS max_id FROM demo_otps GROUP BY '.$fk.') latest_otp'),
+                        'latest_otp.'.$fk, '=', 'demo_schedules.id'
+                    )->leftJoin('demo_otps', 'demo_otps.id', '=', 'latest_otp.max_id')
+                     ->addSelect('demo_otps.'.$statusCol.' as latest_otp_status');
+                }
+            }
+
+            $rows = $q->orderByDesc('demo_schedules.id')->limit(100)->get();
+
+            // Per-demo check-in counts (genuine = server-verified 200 m +
+            // clean flags; see TeacherCheckIn::computeGenuine).
+            $checkinStats = [];
+            if (Schema::hasTable('teacher_check_ins')) {
+                $stats = DB::table('teacher_check_ins')
+                    ->selectRaw('demo_id, COUNT(*) as check_ins, SUM(is_genuine) as genuine_visits')
+                    ->groupBy('demo_id')->get();
+                foreach ($stats as $s) {
+                    $checkinStats[(int) $s->demo_id] = $s;
+                }
+            }
+            foreach ($rows as $row) {
+                $st = $checkinStats[(int) $row->id] ?? null;
+                $row->check_ins = $st ? (int) $st->check_ins : 0;
+                $row->genuine_visits = $st ? (int) $st->genuine_visits : 0;
+                $row->location_pinned = isset($row->guardian_lat)
+                    && isset($row->guardian_lng)
+                    && $row->guardian_lat !== null
+                    && $row->guardian_lng !== null;
+            }
+
+            return response()->json([
+                'success' => true,
+                'demos' => $rows,
+                'total' => count($rows),
+            ]);
+        }
+
+        // Last resort: the old guessed tables (kept, never preferred).
         $table = null;
         foreach (['demos', 'demo_classes', 'demo_verifications'] as $t) {
             if (Schema::hasTable($t)) { $table = $t; break; }
         }
         if ($table === null) {
-            return response()->json(['success' => true, 'demos' => []]);
+            return response()->json(['success' => true, 'demos' => [], 'total' => 0]);
         }
         $rows = DB::table($table)->orderByDesc('id')->limit(50)->get();
-        return response()->json(['success' => true, 'demos' => $rows]);
+        return response()->json(['success' => true, 'demos' => $rows, 'total' => count($rows)]);
+    }
+
+    /**
+     * Staff/admin list of teacher check-ins (Fix 1, staff side).
+     *
+     * GET /staff/check-ins?demo_id=…&tuition_id=… — rows of
+     * teacher_check_ins, newest first. The genuine-visit verdict is
+     * recomputed HERE on the server (clean flags + pinned guardian location
+     * + server distance within 200 m), never trusted from the client, and
+     * returned as `is_genuine` with a human `verification` label. Unpinned
+     * demos come back as unverified_no_location — never auto-genuine.
+     * Before the teacher_check_ins migration runs this returns an empty
+     * list with `table_missing: true` instead of a 500.
+     */
+    public function checkIns(Request $request)
+    {
+        if (! Schema::hasTable('teacher_check_ins')) {
+            return response()->json([
+                'success' => true,
+                'check_ins' => [],
+                'total' => 0,
+                'table_missing' => true,
+                'message' => 'teacher_check_ins table not migrated yet.',
+            ]);
+        }
+
+        $cols = $this->existingColumns('teacher_check_ins', [
+            'id', 'demo_id', 'teacher_id', 'tuition_id', 'lat', 'lng',
+            'accuracy', 'distance_m', 'distance_m_server',
+            'guardian_lat', 'guardian_lng', 'is_mock', 'is_rooted',
+            'is_developer_mode', 'is_real_device', 'is_genuine',
+            'selfie_path', 'verification', 'created_at',
+        ]);
+        $q = DB::table('teacher_check_ins')->select($cols);
+        if ($request->filled('demo_id')) {
+            $q->where('demo_id', (int) $request->demo_id);
+        }
+        if ($request->filled('tuition_id')) {
+            $q->where('tuition_id', (int) $request->tuition_id);
+        }
+        if ($request->filled('teacher_id')) {
+            $q->where('teacher_id', (int) $request->teacher_id);
+        }
+        $rows = $q->orderByDesc('id')->limit(100)->get();
+
+        foreach ($rows as $row) {
+            // Recomputed here, same rule as TeacherCheckIn::computeGenuine
+            // (kept inline so this endpoint works even if the
+            // TeacherCheckIn model file was not copied yet): clean flags +
+            // pinned guardian location + server distance within 200 m.
+            $clean = ! (bool) ($row->is_mock ?? false)
+                && ! (bool) ($row->is_rooted ?? false)
+                && ! (bool) ($row->is_developer_mode ?? false)
+                && (bool) ($row->is_real_device ?? true);
+            $pinned = isset($row->guardian_lat) && $row->guardian_lat !== null
+                && isset($row->guardian_lng) && $row->guardian_lng !== null;
+            $dist = isset($row->distance_m_server)
+                ? (float) $row->distance_m_server
+                : null;
+            $row->is_genuine = $clean && $pinned && $dist !== null && $dist <= 200;
+            if (! isset($row->verification) || $row->verification === null) {
+                $row->verification = $row->is_genuine ? 'verified' : 'unverified_no_location';
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'check_ins' => $rows,
+            'total' => count($rows),
+        ]);
     }
 
     /** Guardian tutor requests waiting for staff action. */

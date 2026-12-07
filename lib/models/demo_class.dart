@@ -2,9 +2,11 @@ import 'check_in.dart';
 
 /// A scheduled demo class for a tuition/guardian.
 ///
-/// Everything here is stored locally on the device (no backend API yet).
-/// The check-in list captures real GPS + device-verification data so a
-/// teacher cannot falsely claim they attended a demo.
+/// The schedule + OTP flow are server-backed (see DemoProvider); check-ins
+/// are posted to the server too (POST /demo/{id}/check-in) and the local
+/// copy is kept only as the offline fallback. The check-in list captures
+/// real GPS + device-verification data so a teacher cannot falsely claim
+/// they attended a demo.
 class DemoClass {
   final String id;
 
@@ -66,6 +68,12 @@ class DemoClass {
 
   bool get hasGuardianLocation => guardianLat != null && guardianLng != null;
 
+  /// True when the guardian's home location is pinned, so a geofence check
+  /// is possible at all. When false the demo is "location not pinned —
+  /// geofence cannot verify": schedule + OTP still work, but no check-in
+  /// counts as a genuine visit.
+  bool get isLocationPinned => hasGuardianLocation;
+
   // ---------------------------------------------------------------------------
   // Anti-fraud "genuine visit" logic.
   //
@@ -73,10 +81,17 @@ class DemoClass {
   // last 30 days. If a teacher later lies ("I don't teach this tuition") to
   // avoid paying media fee, this record is the proof.
   //
-  // A check-in counts as a genuine visit only when:
+  // A check-in counts as a genuine visit only when ALL of these hold:
   //   1. No fraud flag was raised (not mock GPS / root / dev-mode / emulator).
-  //   2. It happened within [geofenceRadiusMeters] of the guardian's locked
-  //      location (when that location is known).
+  //   2. A guardian location IS pinned, and the check-in happened within
+  //      [geofenceRadiusMeters] of it.
+  //   3. It happened within the last [windowDays] days (see [genuineVisits]).
+  //
+  // There is deliberately NO fallback: when no guardian location is pinned
+  // there is no reference point, so the visit is UNVERIFIED — it must NOT
+  // auto-pass on device-integrity alone. (An earlier version fell back to
+  // the teacher's own pinned location, which made distance ~0 and passed
+  // every check-in. That fallback is removed.)
   // ---------------------------------------------------------------------------
 
   /// How close (metres) a check-in must be to the guardian's pinned location
@@ -88,14 +103,26 @@ class DemoClass {
 
   bool isGenuineVisit(CheckIn c) {
     if (c.isSuspicious) return false;
-    if (hasGuardianLocation) {
-      final d = c.distanceFromGuardian;
-      if (d == null) return false;
-      return d <= geofenceRadiusMeters;
-    }
-    // No reference location pinned — fall back to device-integrity only.
-    return true;
+    // No reference location pinned — nothing to measure distance against,
+    // so the visit is UNVERIFIED and does not count as genuine.
+    if (!hasGuardianLocation) return false;
+    final d = c.distanceFromGuardian;
+    if (d == null) return false;
+    return d <= geofenceRadiusMeters;
   }
+
+  /// Check-ins that cannot be geofence-verified because the guardian's
+  /// location was never pinned (they still exist as a record, but prove
+  /// nothing about being at the address).
+  List<CheckIn> get unverifiedCheckIns =>
+      checkIns.where((c) => !hasGuardianLocation).toList();
+
+  /// Short human-readable verification state for the UI.
+  String get verificationNote => hasGuardianLocation
+      ? 'Home location locked — visits verified within '
+          '${geofenceRadiusMeters.toStringAsFixed(0)} m.'
+      : 'Location not pinned — geofence cannot verify. '
+          'Check-ins for this demo are unverified, not genuine visits.';
 
   /// Genuine check-ins that happened within the last [windowDays] days.
   List<CheckIn> get genuineVisits {

@@ -55,6 +55,9 @@ class ApiConfig {
   static const String staffTeachers = '/staff/teachers';
   static const String staffCallLogs = '/staff/call-logs';
   static const String staffDemos = '/staff/demos';
+  // Staff view of teacher check-ins (server-computed genuine-visit flag).
+  // Optional query: ?demo_id=… or ?tuition_id=…
+  static const String staffCheckIns = '/staff/check-ins';
   static const String staffGuardianRequests = '/staff/guardian-requests';
   // Masked click-to-call: backend originates the call via Issabel (Asterisk).
   // The guardian number never comes to the app — the teacher only triggers a
@@ -89,6 +92,10 @@ class ApiConfig {
   // Per-demo actions take the server demo id: /demo/{id}/verify-otp etc.
   static String demoVerifyOtp(int id) => '/demo/$id/verify-otp';
   static String demoResendOtp(int id) => '/demo/$id/resend-otp';
+  // Teacher check-in sync: POST live GPS + device flags for one demo.
+  // The server stores it in teacher_check_ins and computes genuine-visit
+  // (200 m + clean flags) itself, so staff can audit it.
+  static String demoCheckIn(int id) => '/demo/$id/check-in';
 
   // Rolling teacher location log (sent when the app is used, not in background).
   static const String locationLog = '/location/log';

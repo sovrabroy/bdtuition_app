@@ -81,11 +81,7 @@ class VisitProofScreen extends StatelessWidget {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        demo.hasGuardianLocation
-                            ? 'Home location locked — visits verified within '
-                                '${DemoClass.geofenceRadiusMeters.toStringAsFixed(0)} m.'
-                            : 'No home location pinned — visits verified by device integrity only. '
-                                'Pin the location on first visit for stronger proof.',
+                        demo.verificationNote,
                         style: TextStyle(
                           fontSize: 12,
                           color: demo.hasGuardianLocation

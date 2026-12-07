@@ -37,5 +37,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/staff/teachers',    [\App\Http\Controllers\Api\StaffController::class, 'teachers']);
     Route::get('/staff/call-logs',   [\App\Http\Controllers\Api\StaffController::class, 'callLogs']);
     Route::get('/staff/demos',       [\App\Http\Controllers\Api\StaffController::class, 'demos']);
+    // Teacher check-ins synced from the app (Fix 1, staff side): server-
+    // computed genuine-visit flag per row. ?demo_id=… / ?tuition_id=…
+    Route::get('/staff/check-ins',   [\App\Http\Controllers\Api\StaffController::class, 'checkIns']);
     Route::get('/staff/guardian-requests', [\App\Http\Controllers\Api\StaffController::class, 'guardianRequests']);
 });

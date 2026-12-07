@@ -99,8 +99,20 @@ class CheckInHistoryScreen extends StatelessWidget {
   Widget _historyCard(DemoClass demo, CheckIn c) {
     final df = DateFormat('dd MMM yyyy • hh:mm a');
     final suspicious = c.isSuspicious;
-    final borderColor =
-        suspicious ? AppTheme.errorColor : AppTheme.successColor;
+    // Genuine only via DemoClass.isGenuineVisit: clean flags AND within
+    // 200 m of a pinned guardian location. Unpinned = unverified, never
+    // genuine — the old code labelled every non-suspicious check-in GENUINE.
+    final genuine = demo.isGenuineVisit(c);
+    final verdict = suspicious
+        ? 'FLAGGED'
+        : genuine
+            ? 'GENUINE'
+            : 'UNVERIFIED';
+    final borderColor = suspicious
+        ? AppTheme.errorColor
+        : genuine
+            ? AppTheme.successColor
+            : AppTheme.warningColor;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -116,7 +128,11 @@ class CheckInHistoryScreen extends StatelessWidget {
             Row(
               children: [
                 Icon(
-                  suspicious ? Icons.gpp_bad : Icons.verified_user,
+                  suspicious
+                      ? Icons.gpp_bad
+                      : genuine
+                          ? Icons.verified_user
+                          : Icons.help_outline,
                   color: borderColor,
                   size: 22,
                 ),
@@ -131,7 +147,7 @@ class CheckInHistoryScreen extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  suspicious ? 'FLAGGED' : 'GENUINE',
+                  verdict,
                   style: TextStyle(
                     color: borderColor,
                     fontWeight: FontWeight.bold,
@@ -143,6 +159,16 @@ class CheckInHistoryScreen extends StatelessWidget {
             const SizedBox(height: 6),
             _row(Icons.schedule, df.format(c.time)),
             _row(Icons.tag, demo.tuitionCode),
+            // Sync state: staff can only see check-ins the server stored.
+            _row(
+              c.synced ? Icons.cloud_done : Icons.cloud_off,
+              c.synced
+                  ? 'Synced to server'
+                  : 'On this phone only — not synced yet',
+            ),
+            if (!genuine && !suspicious && !demo.hasGuardianLocation)
+              _row(Icons.gps_off,
+                  'Unverified — guardian location not pinned'),
             _row(Icons.my_location,
                 '${c.latitude.toStringAsFixed(6)}, ${c.longitude.toStringAsFixed(6)}'),
             _row(Icons.gps_fixed, 'Accuracy ±${c.accuracy.toStringAsFixed(1)} m'),

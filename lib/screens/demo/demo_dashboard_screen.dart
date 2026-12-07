@@ -332,16 +332,29 @@ class _DemoDashboardScreenState extends State<DemoDashboardScreen> {
               const SizedBox(height: 6),
               Row(
                 children: [
-                  const Icon(Icons.verified,
-                      size: 14, color: AppTheme.successColor),
+                  Icon(
+                      demo.hasGuardianLocation
+                          ? Icons.verified
+                          : Icons.gps_off,
+                      size: 14,
+                      color: demo.hasGuardianLocation
+                          ? AppTheme.successColor
+                          : AppTheme.warningColor),
                   const SizedBox(width: 4),
-                  Text(
-                    '${demo.genuineVisitDays} genuine visit day(s) in 30 days'
-                    ' • ${demo.checkIns.length} check-in(s)',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppTheme.successColor,
-                      fontWeight: FontWeight.w500,
+                  Expanded(
+                    child: Text(
+                      demo.hasGuardianLocation
+                          ? '${demo.genuineVisitDays} genuine visit day(s) in 30 days'
+                              ' • ${demo.checkIns.length} check-in(s)'
+                          : '${demo.checkIns.length} check-in(s) — unverified, '
+                              'guardian location not pinned',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: demo.hasGuardianLocation
+                            ? AppTheme.successColor
+                            : AppTheme.warningColor,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
                 ],

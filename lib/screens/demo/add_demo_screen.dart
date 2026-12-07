@@ -356,19 +356,22 @@ class _AddDemoScreenState extends State<AddDemoScreen> {
 
     setState(() => _saving = true);
 
-    // Destination for distance checks: prefer the guardian's pinned coordinates,
-    // otherwise fall back to where the teacher pinned themselves at the address.
-    final destLat = _guardianLat ?? _teacherLat;
-    final destLng = _guardianLng ?? _teacherLng;
-
+    // Geofence target: ONLY the guardian's pinned coordinates. There is
+    // deliberately NO fallback to the teacher's own location — when the
+    // guardian has no lat/lng the demo is "location not pinned — geofence
+    // cannot verify", and its check-ins can never count as genuine visits.
+    // (The old `_guardianLat ?? _teacherLat` fallback made distance ~0 and
+    // auto-passed every check-in.) The teacher pin is only the route origin
+    // for "Open in Maps", never the geofence target. Schedule + OTP still
+    // work when unpinned, but clearly unverified.
     final demo = DemoClass(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       tuitionId: _tuitionId,
       tuitionCode: _codeCtrl.text.trim(),
       guardianName: '',
       address: _addressCtrl.text.trim(),
-      guardianLat: destLat,
-      guardianLng: destLng,
+      guardianLat: _guardianLat,
+      guardianLng: _guardianLng,
       teacherLat: _teacherLat,
       teacherLng: _teacherLng,
       scheduledAt: _scheduledAt,
@@ -391,10 +394,16 @@ class _AddDemoScreenState extends State<AddDemoScreen> {
     await provider.addDemo(demo);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         content: Text(
-            'Demo scheduled. An OTP has been sent to the guardian now. '
-            'Collect it from them when you reach their home to verify.'),
+          demo.hasGuardianLocation
+              ? 'Demo scheduled. An OTP has been sent to the guardian now. '
+                  'Collect it from them when you reach their home to verify.'
+              : 'Demo scheduled, but the guardian location is not pinned — '
+                  'geofence cannot verify visits for this demo. The OTP has '
+                  'been sent to the guardian; collect it when you reach '
+                  'their home to verify.',
+        ),
       ),
     );
     Navigator.pop(context);
@@ -486,6 +495,40 @@ class _AddDemoScreenState extends State<AddDemoScreen> {
                   (v == null || v.trim().isEmpty) ? 'Required' : null,
             ),
             const SizedBox(height: 14),
+            // Geofence state: when the guardian's home location is not
+            // pinned, distance cannot be verified — say so up front instead
+            // of silently treating the demo as verifiable.
+            if (_guardianLat == null || _guardianLng == null)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppTheme.warningColor.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                      color: AppTheme.warningColor.withOpacity(0.4)),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.gps_off,
+                        size: 18, color: AppTheme.warningColor),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Guardian location not pinned — geofence cannot '
+                        'verify visits for this demo. Schedule and OTP still '
+                        'work, but check-ins will show as unverified, not '
+                        'genuine visits.',
+                        style: TextStyle(
+                            fontSize: 13, color: AppTheme.warningColor),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (_guardianLat == null || _guardianLng == null)
+              const SizedBox(height: 14),
             ListTile(
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(AppTheme.radiusMd),
@@ -521,6 +564,12 @@ class _AddDemoScreenState extends State<AddDemoScreen> {
                             'starts from your exact spot.',
                     style: const TextStyle(
                         color: AppTheme.slate, fontSize: 13),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Your pin is only the route starting point — it is never '
+                    'used as the guardian location for geofence checks.',
+                    style: TextStyle(color: AppTheme.slate, fontSize: 12),
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(

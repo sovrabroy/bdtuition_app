@@ -18,6 +18,7 @@ class StaffProvider with ChangeNotifier {
   List<dynamic> _teachers = [];
   List<dynamic> _callLogs = [];
   List<dynamic> _demos = [];
+  List<dynamic> _checkIns = [];
   List<dynamic> _guardianRequests = [];
   bool _isLoading = false;
   bool _dashboardLoading = false;
@@ -27,6 +28,7 @@ class StaffProvider with ChangeNotifier {
   bool _teachersLoading = false;
   bool _callLogsLoading = false;
   bool _demosLoading = false;
+  bool _checkInsLoading = false;
   bool _guardianRequestsLoading = false;
   String? _error;
   bool _isInitialized = false;
@@ -39,6 +41,7 @@ class StaffProvider with ChangeNotifier {
   List<dynamic> get teachers => _teachers;
   List<dynamic> get callLogs => _callLogs;
   List<dynamic> get demos => _demos;
+  List<dynamic> get checkIns => _checkIns;
   List<dynamic> get guardianRequests => _guardianRequests;
   bool get isLoading => _isLoading;
   bool get dashboardLoading => _dashboardLoading;
@@ -48,6 +51,7 @@ class StaffProvider with ChangeNotifier {
   bool get teachersLoading => _teachersLoading;
   bool get callLogsLoading => _callLogsLoading;
   bool get demosLoading => _demosLoading;
+  bool get checkInsLoading => _checkInsLoading;
   bool get guardianRequestsLoading => _guardianRequestsLoading;
   String? get error => _error;
   bool get isLoggedIn => _api.isLoggedIn && _staff != null;
@@ -270,6 +274,27 @@ class StaffProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  /// Teacher check-ins for a demo/tuition (server-computed genuine flag).
+  Future<void> loadCheckIns({int? demoId, int? tuitionId}) async {
+    _checkInsLoading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final res = await _api.getCheckIns(demoId: demoId, tuitionId: tuitionId);
+      final data = res.data;
+      if (data is Map && data['success'] == true) {
+        _checkIns =
+            (data['check_ins'] as List?) ?? (data['data'] as List?) ?? [];
+      } else if (data is Map) {
+        _error = data['message']?.toString();
+      }
+    } catch (e) {
+      _error = _errorMessage(e);
+    }
+    _checkInsLoading = false;
+    notifyListeners();
+  }
+
   Future<void> loadGuardianRequests() async {
     _guardianRequestsLoading = true;
     _error = null;
@@ -382,6 +407,7 @@ class StaffProvider with ChangeNotifier {
     _teachers = [];
     _callLogs = [];
     _demos = [];
+    _checkIns = [];
     _guardianRequests = [];
     _dashboard = {};
     notifyListeners();

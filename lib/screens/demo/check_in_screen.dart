@@ -110,7 +110,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
       isRealDevice: report.isRealDevice,
     );
 
-    await Provider.of<DemoProvider>(context, listen: false)
+    final synced = await Provider.of<DemoProvider>(context, listen: false)
         .addCheckIn(widget.demo.id, checkIn);
 
     if (!mounted) return;
@@ -119,7 +119,13 @@ class _CheckInScreenState extends State<CheckInScreen> {
         content: Text(
           checkIn.isSuspicious
               ? 'Checked in — but flagged as suspicious.'
-              : 'Check-in recorded successfully.',
+              : !widget.demo.hasGuardianLocation
+                  ? 'Check-in recorded, but the guardian location is not '
+                      'pinned — geofence cannot verify this visit.'
+                  : synced
+                      ? 'Check-in recorded and synced to the server.'
+                      : 'Check-in saved on this phone — not synced yet. '
+                          'It will sync when you are back online.',
         ),
         backgroundColor:
             checkIn.isSuspicious ? AppTheme.errorColor : AppTheme.successColor,
@@ -226,6 +232,38 @@ class _CheckInScreenState extends State<CheckInScreen> {
         ),
         const SizedBox(height: 16),
 
+        // No guardian location pinned: distance cannot be measured, so this
+        // check-in can never count as a genuine visit. Say so, don't imply
+        // a pass.
+        if (!widget.demo.hasGuardianLocation)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppTheme.warningColor.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                  color: AppTheme.warningColor.withOpacity(0.4)),
+            ),
+            child: const Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.gps_off, size: 18, color: AppTheme.warningColor),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Guardian location not pinned — geofence cannot verify '
+                    'this check-in. It will be recorded as unverified, not '
+                    'a genuine visit.',
+                    style: TextStyle(
+                        fontSize: 13, color: AppTheme.warningColor),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (!widget.demo.hasGuardianLocation) const SizedBox(height: 16),
+
         _infoTile(Icons.my_location, 'Coordinates',
             '${pos.latitude.toStringAsFixed(6)}, ${pos.longitude.toStringAsFixed(6)}'),
         _infoTile(Icons.gps_fixed, 'GPS Accuracy',
@@ -239,6 +277,9 @@ class _CheckInScreenState extends State<CheckInScreen> {
                 : '${(_distance! / 1000).toStringAsFixed(2)} km',
             highlight: _distance! > 200,
           ),
+        if (_distance == null)
+          _infoTile(Icons.straighten, 'Distance from Guardian',
+              'Not measurable — no guardian location pinned'),
 
         const SizedBox(height: 12),
         const Eyebrow('Security Checks'),

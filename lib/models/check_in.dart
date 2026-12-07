@@ -19,6 +19,15 @@ class CheckIn {
   /// Optional selfie file path taken for live verification.
   final String? selfiePath;
 
+  /// True once this check-in has been stored on the server (POST /demo/{id}/
+  /// check-in). False while it exists only on this phone (offline / sync
+  /// failed) — the local copy is the fallback, the server row is the proof
+  /// staff can see.
+  final bool synced;
+
+  /// Server-side teacher_check_ins.id once synced. Null until then.
+  final int? serverId;
+
   // --- Anti-fraud flags (true = suspicious) ---
   final bool isMockLocation;
   final bool isRooted;
@@ -33,6 +42,8 @@ class CheckIn {
     required this.accuracy,
     this.distanceFromGuardian,
     this.selfiePath,
+    this.synced = false,
+    this.serverId,
     this.isMockLocation = false,
     this.isRooted = false,
     this.isDeveloperMode = false,
@@ -51,11 +62,30 @@ class CheckIn {
         'accuracy': accuracy,
         'distance_from_guardian': distanceFromGuardian,
         'selfie_path': selfiePath,
+        'synced': synced,
+        'server_id': serverId,
         'is_mock_location': isMockLocation,
         'is_rooted': isRooted,
         'is_developer_mode': isDeveloperMode,
         'is_real_device': isRealDevice,
       };
+
+  /// Copy with a new sync state (used after a successful server POST).
+  CheckIn copyWith({bool? synced, int? serverId}) => CheckIn(
+        id: id,
+        time: time,
+        latitude: latitude,
+        longitude: longitude,
+        accuracy: accuracy,
+        distanceFromGuardian: distanceFromGuardian,
+        selfiePath: selfiePath,
+        synced: synced ?? this.synced,
+        serverId: serverId ?? this.serverId,
+        isMockLocation: isMockLocation,
+        isRooted: isRooted,
+        isDeveloperMode: isDeveloperMode,
+        isRealDevice: isRealDevice,
+      );
 
   factory CheckIn.fromJson(Map<String, dynamic> json) => CheckIn(
         id: json['id'] as String,
@@ -66,6 +96,8 @@ class CheckIn {
         distanceFromGuardian:
             (json['distance_from_guardian'] as num?)?.toDouble(),
         selfiePath: json['selfie_path'] as String?,
+        synced: json['synced'] as bool? ?? false,
+        serverId: (json['server_id'] as num?)?.toInt(),
         isMockLocation: json['is_mock_location'] as bool? ?? false,
         isRooted: json['is_rooted'] as bool? ?? false,
         isDeveloperMode: json['is_developer_mode'] as bool? ?? false,

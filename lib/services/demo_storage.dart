@@ -84,6 +84,18 @@ class DemoStorage {
     await _saveAll(demos);
   }
 
+  /// Replace one check-in inside a demo (same local id) — used to mark a
+  /// check-in as synced after the server accepts it, without duplicating it.
+  Future<void> updateCheckIn(String demoId, CheckIn checkIn) async {
+    final demos = await loadDemos();
+    final idx = demos.indexWhere((d) => d.id == demoId);
+    if (idx < 0) return;
+    final cIdx = demos[idx].checkIns.indexWhere((c) => c.id == checkIn.id);
+    if (cIdx < 0) return;
+    demos[idx].checkIns[cIdx] = checkIn;
+    await _saveAll(demos);
+  }
+
   /// Flat list of every check-in across all demos (newest first) — used by
   /// the Check-In History / attendance log screen.
   Future<List<MapEntry<DemoClass, CheckIn>>> loadAllCheckIns() async {

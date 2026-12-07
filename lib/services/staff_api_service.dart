@@ -179,6 +179,14 @@ class StaffApiService {
   /// Scheduled demo/visit verifications for the staff member's leads.
   Future<Response> getDemos() => _dio.get(ApiConfig.staffDemos);
 
+  /// Teacher check-ins synced from the app, with the server-computed
+  /// genuine-visit flag per row. Optional filters: demo_id / tuition_id.
+  Future<Response> getCheckIns({int? demoId, int? tuitionId}) =>
+      _dio.get(ApiConfig.staffCheckIns, queryParameters: {
+        'demo_id': ?demoId,
+        'tuition_id': ?tuitionId,
+      });
+
   /// Guardian tutor requests waiting for a staff member to act on.
   Future<Response> getGuardianRequests() =>
       _dio.get(ApiConfig.staffGuardianRequests);

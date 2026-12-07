@@ -414,6 +414,13 @@ class StaffController extends Controller
                 'teacher_lat', 'teacher_lng', 'status', 'otp_status',
                 'notes', 'created_at', 'updated_at',
             ]);
+            // Qualify with the table name: the demo_otps join below shares
+            // column names (id, status, created_at), and unqualified picks
+            // would fail MySQL with "Column 'id' in field list is ambiguous".
+            $cols = array_map(
+                fn ($c) => $c === '*' ? $c : 'demo_schedules.'.$c,
+                $cols
+            );
             $q = DB::table('demo_schedules')->select($cols);
 
             // Latest OTP status per demo (demo_otps.demo_schedule_id or

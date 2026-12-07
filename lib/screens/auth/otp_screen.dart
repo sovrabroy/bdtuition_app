@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/api_service.dart';
 import '../../widgets/premium.dart';
 import '../dashboard/home_screen.dart';
 
@@ -15,6 +18,68 @@ class OTPScreen extends StatefulWidget {
 
 class _OTPScreenState extends State<OTPScreen> {
   final _codeController = TextEditingController();
+  bool _isResending = false;
+  int _cooldownSeconds = 0;
+  Timer? _cooldownTimer;
+
+  @override
+  void dispose() {
+    _cooldownTimer?.cancel();
+    _codeController.dispose();
+    super.dispose();
+  }
+
+  /// Resends the verification code via the existing
+  /// ApiService.resendCode (POST /auth/resend-code). 60-second cooldown
+  /// after a successful resend so the button can't be spammed; the
+  /// backend's own message is shown, never a guessed success.
+  Future<void> _resendCode() async {
+    if (_isResending || _cooldownSeconds > 0) return;
+    setState(() => _isResending = true);
+    try {
+      final response = await ApiService().resendCode(widget.phoneNumber);
+      if (!mounted) return;
+      final ok = response.data['success'] == true;
+      final message = response.data['message']?.toString();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(ok
+              ? (message ?? 'A new code has been sent.')
+              : (message ?? 'Could not resend the code. Please try again.')),
+          backgroundColor:
+              ok ? AppTheme.successColor : AppTheme.errorColor,
+        ),
+      );
+      if (ok) _startCooldown();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not resend the code. Check your connection.'),
+          backgroundColor: AppTheme.errorColor,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isResending = false);
+    }
+  }
+
+  void _startCooldown() {
+    _cooldownTimer?.cancel();
+    setState(() => _cooldownSeconds = 60);
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_cooldownSeconds <= 1) {
+        timer.cancel();
+        setState(() => _cooldownSeconds = 0);
+      } else {
+        setState(() => _cooldownSeconds--);
+      }
+    });
+  }
 
   Future<void> _verify() async {
     if (_codeController.text.length != 6) {
@@ -103,11 +168,13 @@ class _OTPScreenState extends State<OTPScreen> {
               ),
               const SizedBox(height: AppTheme.gapMd),
               TextButton(
-                onPressed: () {
-                  Provider.of<AuthProvider>(context, listen: false);
-                  // TODO: resend code
-                },
-                child: const Text('Resend Code'),
+                onPressed:
+                    (_isResending || _cooldownSeconds > 0) ? null : _resendCode,
+                child: Text(_isResending
+                    ? 'Sending…'
+                    : _cooldownSeconds > 0
+                        ? 'Resend Code ($_cooldownSeconds s)'
+                        : 'Resend Code'),
               ),
             ],
           ),

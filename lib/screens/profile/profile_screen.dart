@@ -12,6 +12,9 @@ import '../auth/register_screen.dart'
         kExpectedSalaryRanges,
         kExpectedClasses,
         kExpectedSubjectGroups;
+import '../teacher/report_screen.dart';
+import '../teacher/refund_screen.dart';
+import '../teacher/verification_payment_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -571,6 +574,49 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     icon: Icons.save,
                   ),
 
+                // Reports / refunds / verification payment (audit items
+                // 16–17). Hidden while editing so the form stays focused.
+                if (!_isEditing) ...[
+                  _SectionCard(
+                    title: 'Reports & Payments',
+                    icon: Icons.receipt_long_rounded,
+                    children: [
+                      _NavRow(
+                        icon: Icons.report_outlined,
+                        label: 'Reports',
+                        subtitle: 'Report a problem with a tuition',
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const ReportScreen()),
+                        ),
+                      ),
+                      _NavRow(
+                        icon: Icons.replay_rounded,
+                        label: 'Refunds',
+                        subtitle: 'Request a refund for a tuition',
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const RefundScreen()),
+                        ),
+                      ),
+                      _NavRow(
+                        icon: Icons.verified_rounded,
+                        label: 'Verification Payment',
+                        subtitle: 'Pay the fee to verify your account',
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) =>
+                                  const VerificationPaymentScreen()),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                ],
+
                 // Support + privacy policy. Hidden while editing so the form
                 // stays focused; always available in the read-only view.
                 if (!_isEditing) ...[
@@ -701,6 +747,55 @@ class _SectionCard extends StatelessWidget {
           const SizedBox(height: AppTheme.gapMd),
           ...children,
         ],
+      ),
+    );
+  }
+}
+
+/// A tappable row inside a [_SectionCard] that navigates to another screen
+/// (Reports / Refunds / Verification Payment).
+class _NavRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _NavRow({
+    required this.icon,
+    required this.label,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: AppTheme.forest),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w700, fontSize: 14.5)),
+                  const SizedBox(height: 2),
+                  Text(subtitle,
+                      style: const TextStyle(
+                          fontSize: 12.5, color: AppTheme.slate)),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded,
+                size: 20, color: AppTheme.muted),
+          ],
+        ),
       ),
     );
   }

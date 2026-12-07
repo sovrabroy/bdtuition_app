@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import '../models/app_notification.dart';
+import '../models/tuition_message.dart';
 import '../services/api_service.dart';
+import '../services/chat_source.dart';
 import '../services/net/api_error.dart';
 
-class TeacherProvider with ChangeNotifier {
+class TeacherProvider with ChangeNotifier implements ChatSource {
   final ApiService _api = ApiService();
 
   Map<String, dynamic>? _dashboardData;
@@ -238,5 +241,200 @@ class TeacherProvider with ChangeNotifier {
 
     _isLoading = false;
     notifyListeners();
+  }
+
+  /// Requests a refund for one assignment. Returns the backend's own result
+  /// map ({success, message}) — the UI shows that message, never a guess.
+  Future<Map<String, dynamic>> processRefund(
+      int assignmentId, Map<String, dynamic> data) async {
+    try {
+      final response = await _api.processRefund(assignmentId, data);
+      final body = response.data;
+      if (body is Map) return Map<String, dynamic>.from(body);
+      return {'success': false, 'message': 'Unexpected response.'};
+    } catch (e) {
+      return {'success': false, 'message': ApiErrorHandler.friendly(e)};
+    }
+  }
+
+  // ==================== NOTIFICATIONS INBOX ====================
+
+  List<AppNotification> _notifications = [];
+  int _unreadCount = 0;
+
+  List<AppNotification> get notifications => _notifications;
+  int get unreadCount => _unreadCount;
+
+  /// Loads the server-side inbox. Accepts both a bare list and
+  /// {data: [...]} shapes, like the other loaders in this provider.
+  Future<void> loadNotifications() async {
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final response = await _api.getNotifications();
+      if (response.data['success'] == true) {
+        final raw = response.data['data'];
+        final list = raw is List
+            ? raw
+            : (raw is Map ? (raw['notifications'] ?? raw['items'] ?? []) : []);
+        _notifications = (list as List)
+            .whereType<Map>()
+            .map((m) => AppNotification.fromJson(
+                Map<String, dynamic>.from(m)))
+            .toList();
+      }
+    } catch (e) {
+      _error = ApiErrorHandler.friendly(e);
+    }
+    _isLoading = false;
+    notifyListeners();
+  }
+
+  /// Refreshes only the unread badge count (cheap; safe to call on app open).
+  /// Silently leaves the old count on failure — a badge must never crash the
+  /// home screen or show an error state.
+  Future<void> loadUnreadCount() async {
+    try {
+      final response = await _api.getNotificationsUnreadCount();
+      if (response.data['success'] == true) {
+        final data = response.data['data'];
+        final count = data is Map
+            ? (data['unread_count'] ?? data['count'])
+            : data;
+        if (count is int) {
+          _unreadCount = count;
+        } else if (count != null) {
+          _unreadCount = int.tryParse('$count') ?? _unreadCount;
+        }
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  /// Marks one notification read on the server and updates the local list +
+  /// badge. Returns false (silently) when the backend is unreachable — the
+  /// deep-link still happens; the row just stays unread until next load.
+  Future<bool> markNotificationRead(int notificationId) async {
+    try {
+      final response = await _api.markNotificationRead(notificationId);
+      if (response.data['success'] == true) {
+        _notifications = _notifications
+            .map((n) => n.id == notificationId
+                ? AppNotification(
+                    id: n.id,
+                    type: n.type,
+                    title: n.title,
+                    body: n.body,
+                    tuitionId: n.tuitionId,
+                    demoId: n.demoId,
+                    isRead: true,
+                    createdAt: n.createdAt,
+                  )
+                : n)
+            .toList();
+        if (_unreadCount > 0) _unreadCount--;
+        notifyListeners();
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  // ==================== TUITION CHAT ====================
+
+  /// Messages of the currently open thread only (one thread per tuition).
+  /// The guardian/staff apps keep their own copy via the same endpoints.
+  List<TuitionMessage> _chatMessages = [];
+  int? _chatTuitionId;
+
+  List<TuitionMessage> get chatMessages => _chatMessages;
+  int? get chatTuitionId => _chatTuitionId;
+
+  /// Loads a thread (latest 50 by default on the server). [afterId] fetches
+  /// only newer messages — used by the chat screen's polling refresh.
+  Future<bool> loadTuitionMessages(int tuitionId, {int? afterId}) async {
+    try {
+      final response =
+          await _api.getTuitionMessages(tuitionId, afterId: afterId);
+      if (response.data['success'] == true) {
+        final raw = response.data['data'];
+        final list = raw is List
+            ? raw
+            : (raw is Map ? (raw['messages'] ?? []) : []);
+        final incoming = (list as List)
+            .whereType<Map>()
+            .map((m) =>
+                TuitionMessage.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+        if (afterId != null && _chatTuitionId == tuitionId) {
+          // Polling: append only messages we don't already have.
+          final known = _chatMessages.map((m) => m.id).toSet();
+          _chatMessages = [
+            ..._chatMessages,
+            ...incoming.where((m) => !known.contains(m.id)),
+          ];
+        } else {
+          _chatTuitionId = tuitionId;
+          _chatMessages = incoming;
+        }
+        notifyListeners();
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  void clearChat() {
+    _chatMessages = [];
+    _chatTuitionId = null;
+    notifyListeners();
+  }
+
+  /// Sends one message as the logged-in teacher. The server sets
+  /// sender_type=teacher from the token — the app never sends a sender type.
+  /// Returns true only when the server confirms the store.
+  Future<bool> sendTuitionMessage(int tuitionId, String body) async {
+    try {
+      final response = await _api.sendTuitionMessage(tuitionId, body);
+      if (response.data['success'] == true) {
+        // Refresh the thread so the sent message appears with its server id
+        // and timestamp (and any replies that arrived meanwhile).
+        await loadTuitionMessages(tuitionId);
+        return true;
+      }
+      _error = response.data['message']?.toString() ?? 'Failed to send.';
+    } catch (e) {
+      _error = ApiErrorHandler.friendly(e);
+    }
+    notifyListeners();
+    return false;
+  }
+
+  // ==================== VERIFICATION PAYMENT ====================
+
+  /// Pays the teacher-verification fee via POST /verification/payment.
+  /// Returns the backend's own result map — the UI shows its message.
+  /// See ApiService.submitVerificationPayment: the backend contract for
+  /// this endpoint is not documented in this repo, so a failure here means
+  /// the deployed endpoint needs confirming, not a UI bug.
+  Future<Map<String, dynamic>> submitVerificationPayment({
+    int? assignmentId,
+    double? amount,
+    String? paymentMethod,
+    String? transactionId,
+  }) async {
+    try {
+      final response = await _api.submitVerificationPayment(
+        assignmentId: assignmentId,
+        amount: amount,
+        paymentMethod: paymentMethod,
+        transactionId: transactionId,
+      );
+      final body = response.data;
+      if (body is Map) return Map<String, dynamic>.from(body);
+      return {'success': false, 'message': 'Unexpected response.'};
+    } catch (e) {
+      return {'success': false, 'message': ApiErrorHandler.friendly(e)};
+    }
   }
 }

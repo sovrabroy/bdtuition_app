@@ -14,6 +14,7 @@ import '../profile/profile_screen.dart';
 import '../guardians/guardian_list_screen.dart';
 import '../payments/payment_screen.dart';
 import '../demo/demo_dashboard_screen.dart';
+import '../notifications/notifications_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -35,7 +36,10 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      Provider.of<TeacherProvider>(context, listen: false).loadDashboard();
+      final teacherProvider =
+          Provider.of<TeacherProvider>(context, listen: false);
+      teacherProvider.loadDashboard();
+      teacherProvider.loadUnreadCount();
       _startNearbyNotifier();
       // Best-effort location ping so the admin 30-day trail builds up over
       // normal use. Silent — only logs if permission is already granted.
@@ -234,6 +238,58 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           actions: [
+            // Notifications inbox (audit item 13) with unread badge.
+            Consumer<TeacherProvider>(
+              builder: (context, provider, _) {
+                final unread = provider.unreadCount;
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.notifications_rounded),
+                      tooltip: 'Notifications',
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const NotificationsScreen(),
+                          ),
+                        ).then((_) {
+                          if (mounted) {
+                            Provider.of<TeacherProvider>(context,
+                                    listen: false)
+                                .loadUnreadCount();
+                          }
+                        });
+                      },
+                    ),
+                    if (unread > 0)
+                      Positioned(
+                        right: 6,
+                        top: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: AppTheme.errorColor,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          constraints: const BoxConstraints(minWidth: 16),
+                          child: Text(
+                            unread > 99 ? '99+' : '$unread',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
             Padding(
               padding: const EdgeInsets.only(right: 6),
               child: IconButton(

@@ -316,6 +316,69 @@ class ApiService {
     return await _dio.post(ApiConfig.fcmToken, data: {'token': token});
   }
 
+  // ==================== IN-APP NOTIFICATIONS INBOX ====================
+  // Server-side inbox (messaging_backend/): the backend stores one
+  // teacher_notifications row per push it sends, so the app can list them
+  // even after the OS tray notification is cleared. Until the backend is
+  // deployed these calls fail honestly (no fake notifications).
+
+  Future<Response> getNotifications({int page = 1}) async {
+    return await _dio.get(ApiConfig.notifications,
+        queryParameters: {'page': page});
+  }
+
+  Future<Response> getNotificationsUnreadCount() async {
+    return await _dio.get(ApiConfig.notificationsUnreadCount);
+  }
+
+  Future<Response> markNotificationRead(int notificationId) async {
+    return await _dio.post(ApiConfig.notificationRead(notificationId));
+  }
+
+  // ==================== TUITION CHAT ====================
+  // One thread per tuition (messaging_backend/). The server derives
+  // sender_type from the Sanctum token, so the same endpoints serve the
+  // teacher, guardian and staff apps. [afterId] pages forward for polling.
+
+  Future<Response> getTuitionMessages(int tuitionId,
+      {int? afterId, int limit = 50}) async {
+    final query = <String, dynamic>{'limit': limit};
+    if (afterId != null) query['after_id'] = afterId;
+    return await _dio.get(ApiConfig.tuitionMessages(tuitionId),
+        queryParameters: query);
+  }
+
+  Future<Response> sendTuitionMessage(int tuitionId, String body) async {
+    return await _dio.post(ApiConfig.tuitionMessages(tuitionId),
+        data: {'body': body});
+  }
+
+  // ==================== VERIFICATION PAYMENT ====================
+  // Pays the teacher-verification fee. The backend contract is NOT
+  // documented anywhere in this repo (no server code for
+  // /verification/payment exists here), so this sends the fields the
+  // endpoint name implies and returns the raw response map — the UI shows
+  // the backend's own message and never claims success it didn't get.
+  // If the deployed backend expects different fields, update this method
+  // to match; do not invent a success state in the UI.
+  Future<Response> submitVerificationPayment({
+    int? assignmentId,
+    double? amount,
+    String? paymentMethod,
+    String? transactionId,
+  }) async {
+    final data = <String, dynamic>{};
+    if (assignmentId != null) data['assignment_id'] = assignmentId;
+    if (amount != null) data['amount'] = amount;
+    if (paymentMethod != null && paymentMethod.trim().isNotEmpty) {
+      data['payment_method'] = paymentMethod.trim();
+    }
+    if (transactionId != null && transactionId.trim().isNotEmpty) {
+      data['transaction_id'] = transactionId.trim();
+    }
+    return await _dio.post(ApiConfig.verificationPayment, data: data);
+  }
+
   // ==================== DEMO VERIFICATION (OTP anti-fraud) ====================
 
   /// Teacher's own scheduled demos (server-side). Backend GET /demo.

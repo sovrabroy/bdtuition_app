@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/teacher_provider.dart';
 import '../../widgets/premium.dart';
+import '../chat/chat_screen.dart';
 
 class GuardianListScreen extends StatefulWidget {
   const GuardianListScreen({super.key});
@@ -132,6 +133,7 @@ class _GuardianListScreenState extends State<GuardianListScreen> {
                 guardian: guardian,
                 onTap: () => _showGuardianDetails(guardian),
                 onCall: () => _callGuardian(guardian),
+                onMessage: () => _openChat(guardian),
               );
             },
           ),
@@ -283,6 +285,45 @@ class _GuardianListScreenState extends State<GuardianListScreen> {
   /// Places a masked call to the guardian. The guardian's number is never
   /// shown to the teacher — the backend originates the call through Issabel:
   /// the teacher's own phone rings first, then gets bridged to the guardian.
+  /// Opens the per-tuition chat thread (audit item 14). The thread is keyed
+  /// by tuition_id, which the guardians list payload does not always carry —
+  /// so it is resolved from the guardian-details endpoint first (which
+  /// returns the tuition record). If the server never returns a tuition id,
+  /// the chat is honestly unavailable instead of opening a thread against a
+  /// guessed id.
+  void _openChat(Map<String, dynamic> guardian) async {
+    int? tuitionId = _asInt(guardian['tuition_id']);
+    tuitionId ??= _asInt((guardian['tuition'] as Map?)?['id']);
+    if (tuitionId == null) {
+      final provider = Provider.of<TeacherProvider>(context, listen: false);
+      final details = await provider
+          .getGuardianDetails(guardian['assignment_id'] ?? guardian['id']);
+      tuitionId = _asInt(details?['tuition_id']);
+      tuitionId ??= _asInt((details?['tuition'] as Map?)?['id']);
+    }
+    if (!mounted) return;
+    if (tuitionId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'Chat is not available for this tuition yet — the server did not return a tuition link.'),
+          backgroundColor: AppTheme.errorColor,
+        ),
+      );
+      return;
+    }
+    final code = (guardian['tuition_code'] ?? '').toString();
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChatScreen(
+          tuitionId: tuitionId!,
+          title: code.isEmpty ? 'Tuition Chat' : 'Chat · $code',
+        ),
+      ),
+    );
+  }
+
   void _callGuardian(Map<String, dynamic> guardian) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -497,11 +538,13 @@ class _GuardianCard extends StatelessWidget {
   final Map<String, dynamic> guardian;
   final VoidCallback onTap;
   final VoidCallback onCall;
+  final VoidCallback onMessage;
 
   const _GuardianCard({
     required this.guardian,
     required this.onTap,
     required this.onCall,
+    required this.onMessage,
   });
 
   @override
@@ -645,6 +688,24 @@ class _GuardianCard extends StatelessWidget {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 10),
+              // In-app chat with the guardian / staff about this tuition
+              // (one thread per tuition — audit item 14).
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: onMessage,
+                  icon: const Icon(Icons.chat_bubble_outline_rounded,
+                      size: 18),
+                  label: const Text('Message'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 46),
+                    foregroundColor: AppTheme.forest,
+                    side: BorderSide(
+                        color: AppTheme.forest.withOpacity(0.35)),
+                  ),
+                ),
               ),
             ],
           ),

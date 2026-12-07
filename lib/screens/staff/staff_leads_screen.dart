@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
+import '../../utils/phone_mask.dart';
 import '../../widgets/premium.dart';
 import 'staff_lead_detail_screen.dart';
 
@@ -177,7 +178,8 @@ class _StaffLeadsScreenState extends State<StaffLeadsScreen> {
             ),
             const SizedBox(height: 6),
             if (code.isNotEmpty) _row(Icons.person_outline, guardian),
-            if (phone.isNotEmpty) _row(Icons.phone_outlined, phone),
+            if (phone.isNotEmpty)
+              _row(Icons.phone_outlined, maskPhone(phone)),
             if (m['class'] != null) _row(Icons.grade_outlined, 'Class: ${m['class']}'),
             if (m['area'] != null || m['city'] != null)
               _row(Icons.place_outlined,

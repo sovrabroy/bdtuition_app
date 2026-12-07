@@ -5,6 +5,7 @@ import '../models/tuition_message.dart';
 import '../services/chat_source.dart';
 import '../services/staff_api_service.dart';
 import '../services/net/api_error.dart';
+import '../utils/phone_mask.dart';
 
 /// State for the staff side: auth session + dashboard stats, leads,
 /// assignments, tuitions and teachers. Mirrors the GuardianProvider so
@@ -162,9 +163,12 @@ class StaffProvider with ChangeNotifier implements ChatSource {
       final res = await _api.getLeads(status: status, search: search);
       final data = res.data;
       if (data is Map && data['success'] == true) {
-        _leads = (data['leads'] as List?) ??
+        // Defensive masking: guardian/teacher numbers are masked at
+        // the source, so no staff screen can ever display a real one
+        // — even a future screen that reads these lists raw.
+        _leads = maskPhoneFieldsInList((data['leads'] as List?) ??
             (data['data'] as List?) ??
-            [];
+            []);
       } else if (data is Map) {
         _error = data['message']?.toString();
       }
@@ -178,7 +182,14 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   Future<Map<String, dynamic>> getLeadDetail(int id) async {
     try {
       final res = await _api.getLeadDetail(id);
-      return Map<String, dynamic>.from(res.data as Map);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      final lead = data['lead'] ?? data['data'];
+      if (lead is Map) {
+        data['lead'] = maskPhoneFieldsInMap(
+            Map<String, dynamic>.from(lead));
+        data['data'] = data['lead'];
+      }
+      return data;
     } catch (e) {
       return {'success': false, 'message': _errorMessage(e)};
     }
@@ -194,10 +205,10 @@ class StaffProvider with ChangeNotifier implements ChatSource {
       final res = await _api.getCallLeads(status: status, search: search);
       final data = res.data;
       if (data is Map && data['success'] == true) {
-        _callLeads = (data['call_leads'] as List?) ??
+        _callLeads = maskPhoneFieldsInList((data['call_leads'] as List?) ??
             (data['leads'] as List?) ??
             (data['data'] as List?) ??
-            [];
+            []);
       } else if (data is Map) {
         _error = data['message']?.toString();
       }
@@ -285,7 +296,14 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   Future<Map<String, dynamic>> getAssignmentDetail(int id) async {
     try {
       final res = await _api.getAssignmentDetail(id);
-      return Map<String, dynamic>.from(res.data as Map);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      final a = data['assignment'] ?? data['data'];
+      if (a is Map) {
+        data['assignment'] =
+            maskPhoneFieldsInMap(Map<String, dynamic>.from(a));
+        data['data'] = data['assignment'];
+      }
+      return data;
     } catch (e) {
       return {'success': false, 'message': _errorMessage(e)};
     }
@@ -299,9 +317,9 @@ class StaffProvider with ChangeNotifier implements ChatSource {
       final res = await _api.getCallLogs();
       final data = res.data;
       if (data is Map && data['success'] == true) {
-        _callLogs = (data['call_logs'] as List?) ??
+        _callLogs = maskPhoneFieldsInList((data['call_logs'] as List?) ??
             (data['data'] as List?) ??
-            [];
+            []);
       } else if (data is Map) {
         _error = data['message']?.toString();
       }
@@ -361,9 +379,10 @@ class StaffProvider with ChangeNotifier implements ChatSource {
       final res = await _api.getGuardianRequests();
       final data = res.data;
       if (data is Map && data['success'] == true) {
-        _guardianRequests = (data['requests'] as List?) ??
-            (data['data'] as List?) ??
-            [];
+        _guardianRequests =
+            maskPhoneFieldsInList((data['requests'] as List?) ??
+                (data['data'] as List?) ??
+                []);
       } else if (data is Map) {
         _error = data['message']?.toString();
       }
@@ -436,7 +455,18 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   Future<Map<String, dynamic>> updateTuition(
       int id, Map<String, dynamic> data) async {
     try {
-      final res = await _api.updateTuition(id, data);
+      // Defensive: never send a masked placeholder (or an empty value)
+      // as the guardian number on edit — that would overwrite the real
+      // stored number with "01XXX-XXXXXX" or blank it. The form already
+      // omits the key; this guards any other caller too.
+      final clean = Map<String, dynamic>.from(data);
+      final phone = clean['gurdian_number'];
+      if (phone == null ||
+          phone.toString().trim().isEmpty ||
+          isMaskedPhone(phone.toString())) {
+        clean.remove('gurdian_number');
+      }
+      final res = await _api.updateTuition(id, clean);
       final result = Map<String, dynamic>.from(res.data as Map);
       if (result['success'] == true) await loadTuitions();
       return result;
@@ -519,9 +549,9 @@ class StaffProvider with ChangeNotifier implements ChatSource {
       final res = await _api.getAssignments();
       final data = res.data;
       if (data is Map && data['success'] == true) {
-        _assignments = (data['assignments'] as List?) ??
+        _assignments = maskPhoneFieldsInList((data['assignments'] as List?) ??
             (data['data'] as List?) ??
-            [];
+            []);
       } else if (data is Map) {
         _error = data['message']?.toString();
       }
@@ -540,9 +570,9 @@ class StaffProvider with ChangeNotifier implements ChatSource {
       final res = await _api.getTuitions();
       final data = res.data;
       if (data is Map && data['success'] == true) {
-        _tuitions = (data['tuitions'] as List?) ??
+        _tuitions = maskPhoneFieldsInList((data['tuitions'] as List?) ??
             (data['data'] as List?) ??
-            [];
+            []);
       } else if (data is Map) {
         _error = data['message']?.toString();
       }
@@ -561,9 +591,9 @@ class StaffProvider with ChangeNotifier implements ChatSource {
       final res = await _api.getTeachers();
       final data = res.data;
       if (data is Map && data['success'] == true) {
-        _teachers = (data['teachers'] as List?) ??
+        _teachers = maskPhoneFieldsInList((data['teachers'] as List?) ??
             (data['data'] as List?) ??
-            [];
+            []);
       } else if (data is Map) {
         _error = data['message']?.toString();
       }

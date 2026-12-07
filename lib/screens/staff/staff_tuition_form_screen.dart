@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
+import '../../utils/phone_mask.dart';
 import '../../widgets/premium.dart';
 
 /// Create or edit a tuition from the app.
@@ -11,6 +12,11 @@ import '../../widgets/premium.dart';
 /// on admin cancel approval), and the tuition code is never edited
 /// here — the Manage website owns the zone-based codes, so a new
 /// tuition gets a placeholder code the web panel can fix.
+///
+/// Guardian phone: on CREATE the staff member types the new lead's
+/// number (intake flow). On EDIT the stored number is NEVER shown —
+/// the field starts blank, and a new number is sent only if staff
+/// type one; leaving it blank leaves the stored number unchanged.
 class StaffTuitionFormScreen extends StatefulWidget {
   /// Null = create a new tuition; a map = edit that tuition.
   final Map<String, dynamic>? tuition;
@@ -37,6 +43,10 @@ class _StaffTuitionFormScreenState extends State<StaffTuitionFormScreen> {
   late final TextEditingController _requirementCtrl;
   bool _saving = false;
 
+  /// True when editing a tuition that already has a stored guardian
+  /// number (shown only as a hint — the number itself is never shown).
+  late final bool _hasStoredPhone;
+
   bool get _isEdit => widget.tuition != null;
 
   @override
@@ -46,8 +56,13 @@ class _StaffTuitionFormScreenState extends State<StaffTuitionFormScreen> {
     String v(dynamic x) => (x ?? '').toString();
     _nameCtrl = TextEditingController(
         text: v(t['gurdian_name'] ?? t['guardian_name']));
-    _phoneCtrl = TextEditingController(
-        text: v(t['gurdian_number'] ?? t['guardian_number'] ?? t['phone']));
+    // NEVER pre-fill the stored guardian phone on edit: staff must
+    // not see it. Blank on edit; typed fresh on create (intake).
+    _hasStoredPhone = _isEdit &&
+        v(t['gurdian_number'] ?? t['guardian_number'] ?? t['phone'])
+            .trim()
+            .isNotEmpty;
+    _phoneCtrl = TextEditingController();
     _classCtrl = TextEditingController(text: v(t['class']));
     _mediumCtrl = TextEditingController(text: v(t['medium']));
     _subjectsCtrl = TextEditingController(
@@ -85,7 +100,6 @@ class _StaffTuitionFormScreenState extends State<StaffTuitionFormScreen> {
     final staff = Provider.of<StaffProvider>(context, listen: false);
     final data = <String, dynamic>{
       'gurdian_name': _nameCtrl.text.trim(),
-      'gurdian_number': _phoneCtrl.text.trim(),
       'class': _classCtrl.text.trim(),
       'medium': _mediumCtrl.text.trim(),
       'prefered_subjects': _subjectsCtrl.text.trim(),
@@ -96,6 +110,15 @@ class _StaffTuitionFormScreenState extends State<StaffTuitionFormScreen> {
       'preferred_university': _universityCtrl.text.trim(),
       'tutor_requirement': _requirementCtrl.text.trim(),
     };
+    // Guardian phone: on create it is required (validator) and sent.
+    // On edit it is sent ONLY when staff typed a new number; a blank
+    // field — or a masked placeholder, which can arrive if the stored
+    // value was ever masked upstream — leaves the stored number
+    // untouched (the key is omitted, not sent empty).
+    final typedPhone = _phoneCtrl.text.trim();
+    if (!_isEdit || (typedPhone.isNotEmpty && !isMaskedPhone(typedPhone))) {
+      data['gurdian_number'] = typedPhone;
+    }
     final Map<String, dynamic> res;
     if (_isEdit) {
       final id = widget.tuition!['id'];
@@ -142,11 +165,18 @@ class _StaffTuitionFormScreenState extends State<StaffTuitionFormScreen> {
             const SizedBox(height: 12),
             TextFormField(
               controller: _phoneCtrl,
-              decoration:
-                  const InputDecoration(labelText: 'Guardian phone *'),
+              decoration: InputDecoration(
+                labelText: _isEdit ? 'Guardian phone' : 'Guardian phone *',
+                hintText: _isEdit && _hasStoredPhone
+                    ? 'Hidden — leave blank to keep the stored number, or type a new number to change it'
+                    : null,
+              ),
               keyboardType: TextInputType.phone,
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'Required' : null,
+              validator: (v) => _isEdit
+                  ? null
+                  : (v == null || v.trim().isEmpty)
+                      ? 'Required'
+                      : null,
             ),
             const SizedBox(height: 12),
             TextFormField(

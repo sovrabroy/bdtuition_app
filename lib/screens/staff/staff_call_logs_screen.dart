@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
+import '../../utils/phone_mask.dart';
 import '../../widgets/premium.dart';
 
 /// Staff call logs: the staff member's own calls (from the call panel's
@@ -82,13 +83,15 @@ class _StaffCallLogsScreenState extends State<StaffCallLogsScreen> {
 
   Widget _card(dynamic item) {
     final m = item as Map<String, dynamic>? ?? {};
-    final guardian = (m['gurdian_name'] ??
-            m['guardian_name'] ??
-            m['gurdian_number'] ??
+    // Title is the guardian NAME only — the phone keys below are never
+    // used as a title fallback, or a number would leak as the heading.
+    final guardian = (m['gurdian_name'] ?? m['guardian_name'] ?? 'Call')
+        .toString();
+    final phone = (m['gurdian_number'] ??
             m['guardian_number'] ??
             m['phone'] ??
             m['number'] ??
-            'Call')
+            '')
         .toString();
     final status = (m['status'] ?? '').toString();
     // Call-DB rows carry call_time (not created_at); Manage rows have
@@ -125,6 +128,8 @@ class _StaffCallLogsScreenState extends State<StaffCallLogsScreen> {
               ],
             ),
             const SizedBox(height: 6),
+            if (phone.isNotEmpty)
+              _row(Icons.phone_outlined, maskPhone(phone)),
             if (leadName.isNotEmpty)
               _row(Icons.person_outline, leadName),
             if (date.isNotEmpty)

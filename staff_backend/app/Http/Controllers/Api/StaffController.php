@@ -29,6 +29,18 @@ use Illuminate\Support\Facades\Validator;
  * Everything is read with the query builder and defensive column
  * fallbacks, exactly like GuardianController, and touches nothing that
  * already exists. The only new table is `staff_call_notes`.
+ *
+ * PHONE MASKING (8 Dec 2026, Sourav's rule): staff endpoints NEVER
+ * return a guardian's full phone number in plain text. Every guardian
+ * (and teacher) phone leaving this controller is masked by maskPhone()
+ * — first 2 digits + "XXX-XXXXXX" (e.g. 01XXX-XXXXXX). Staff call
+ * through the Issabel bridge: the real number is resolved server-side
+ * only (placePbxCall / logCall / callRecording) and is never sent to
+ * the app, and staff may not search by guardian phone either. The
+ * real number is still stored in the DB (call_logs /
+ * teacher_call_logs / tuitions) because the PBX recording lookup
+ * (callRecording) finds recordings by (guardian number, call time);
+ * it is masked on every read instead (see attachRecordingUrls).
  */
 class StaffController extends Controller
 {
@@ -46,6 +58,65 @@ class StaffController extends Controller
     {
         $u = $request->user();
         return (string) ($u->name ?? $u->username ?? 'Staff');
+    }
+
+    /**
+     * Mask a phone number for staff responses: first 2 digits +
+     * "XXX-XXXXXX" (e.g. 01XXX-XXXXXX). Null/empty stays null.
+     * A +880... number is normalised to its 0... form first so the
+     * visible prefix is the familiar 01..., not 88.
+     */
+    private function maskPhone($value): ?string
+    {
+        if ($value === null || $value === '') return null;
+        $digits = preg_replace('/\D+/', '', (string) $value);
+        if ($digits === '' || $digits === null) return 'XXX-XXXXXX';
+        if (strlen($digits) === 13 && str_starts_with($digits, '880')) {
+            $digits = '0'.substr($digits, 3);
+        }
+        if (strlen($digits) < 5) return 'XXX-XXXXXX';
+        return substr($digits, 0, 2).'XXX-XXXXXX';
+    }
+
+    /** Mask every phone-bearing key in a response row (array form). */
+    private function maskPhoneFields(array $arr): array
+    {
+        foreach (['phone', 'phone_number', 'guardian_number', 'gurdian_number', 'guardian_phone'] as $k) {
+            if (array_key_exists($k, $arr) && $arr[$k] !== null && $arr[$k] !== '') {
+                $arr[$k] = $this->maskPhone($arr[$k]);
+            }
+        }
+        // The PBX `response` field is a raw JSON string that itself
+        // contains the guardian number (e.g. {"number":"01..."}).
+        // Masking the row's phone keys is not enough — scrub it too.
+        if (isset($arr['response']) && is_string($arr['response']) && $arr['response'] !== '') {
+            $arr['response'] = $this->maskPhoneInText($arr['response']);
+        }
+        return $arr;
+    }
+
+    /**
+     * Mask any phone number hidden inside a free-text / JSON string
+     * (e.g. a PBX response payload). Decodes JSON and masks known
+     * phone keys; as a fallback, masks any Bangladeshi number pattern
+     * (01XXXXXXXXX or +8801XXXXXXXXX) found in the raw text.
+     */
+    private function maskPhoneInText(string $text): string
+    {
+        $decoded = json_decode($text, true);
+        if (is_array($decoded)) {
+            $decoded = $this->maskPhoneFields($decoded);
+            // PBX payloads carry the guardian number under `number`.
+            if (isset($decoded['number']) && is_string($decoded['number'])) {
+                $decoded['number'] = $this->maskPhone($decoded['number']);
+            }
+            return (string) json_encode($decoded);
+        }
+        return (string) preg_replace_callback(
+            '/\+?8801\d{9}|01\d{9}/',
+            fn ($m) => $this->maskPhone($m[0]) ?? 'XXX-XXXXXX',
+            $text
+        );
     }
 
     public function dashboard(Request $request)
@@ -102,13 +173,16 @@ class StaffController extends Controller
             $q->where(function ($w) use ($s) {
                 $w->where('tuition_code', 'like', $s)
                   ->orWhere('gurdian_name', 'like', $s)
-                  ->orWhere('gurdian_number', 'like', $s)
                   ->orWhere('area', 'like', $s)
                   ->orWhere('city', 'like', $s);
             });
         }
 
         $leads = $q->orderByDesc('id')->limit(50)->get();
+
+        // Masked: staff never see the guardian's full number (and can
+        // no longer search by it, above).
+        $leads = $leads->map(fn ($l) => (object) $this->maskPhoneFields((array) $l));
 
         return response()->json(['success' => true, 'leads' => $leads]);
     }
@@ -128,7 +202,8 @@ class StaffController extends Controller
      *
      * ?status=… filters (case-insensitive — MySQL's default collation
      * already is, the LOWER() compare just makes it explicit);
-     * ?search=… matches name / phone / serial / class / area.
+     * ?search=… matches name / serial / class / area (never phone —
+     * staff must not search by guardian phone).
      */
     public function callLeads(Request $request)
     {
@@ -154,7 +229,7 @@ class StaffController extends Controller
         if ($request->filled('search')) {
             $s = '%'.$request->search.'%';
             $searchCols = array_values(array_intersect(
-                ['name', 'phone', 'guardian_number', 'gurdian_number', 'serial_no', 'class', 'area'],
+                ['name', 'serial_no', 'class', 'area'],
                 $cols
             ));
             if (! empty($searchCols)) {
@@ -167,6 +242,10 @@ class StaffController extends Controller
         }
 
         $rows = $q->orderByDesc('id')->limit(50)->get();
+
+        // Masked: phone / guardian_number / gurdian_number, whichever
+        // column the Call DB actually uses.
+        $rows = $rows->map(fn ($r) => (object) $this->maskPhoneFields((array) $r));
 
         return response()->json(['success' => true, 'call_leads' => $rows]);
     }
@@ -208,6 +287,13 @@ class StaffController extends Controller
                 ->where('tuition_id', $id)
                 ->orderByDesc('id')->limit(5)->get()
             : [];
+
+        // Masked: the tuition row carries gurdian_number in plain text.
+        if (isset($lead->gurdian_number)) {
+            $lead->gurdian_number = $this->maskPhone($lead->gurdian_number);
+        }
+        $assignments = collect($assignments)
+            ->map(fn ($a) => (object) $this->maskPhoneFields((array) $a));
 
         return response()->json([
             'success' => true,
@@ -302,6 +388,8 @@ class StaffController extends Controller
                 $row = [];
                 if (in_array('staff_id', $cols, true)) $row['staff_id'] = $request->user()?->id;
                 if (in_array('lead_id', $cols, true)) $row['lead_id'] = $id;
+                // Real number stored server-side only (the PBX
+                // recording lookup needs it); callLogs() masks it on read.
                 if (in_array('phone', $cols, true)) $row['phone'] = (string) $guardianNumber;
                 if (in_array('call_time', $cols, true)) $row['call_time'] = now();
                 if (in_array('status', $cols, true)) $row['status'] = 'placed';
@@ -510,6 +598,18 @@ class StaffController extends Controller
         $out['teacher'] = $a->teacher_id && Schema::hasTable('teachers')
             ? DB::table('teachers')->where('id', $a->teacher_id)->first()
             : null;
+        // Masked: the tuition row carries gurdian_number; the teacher
+        // row carries phone / phone_number.
+        if ($out['tuition'] && isset($out['tuition']->gurdian_number)) {
+            $out['tuition']->gurdian_number = $this->maskPhone($out['tuition']->gurdian_number);
+        }
+        if ($out['teacher']) {
+            foreach (['phone', 'phone_number'] as $k) {
+                if (isset($out['teacher']->$k)) {
+                    $out['teacher']->$k = $this->maskPhone($out['teacher']->$k);
+                }
+            }
+        }
         // Cancellation Pending: from status, a flag column, or the comment.
         $status = strtolower((string) ($a->status ?? ''));
         $comment = (string) ($a->comment ?? $a->comments ?? $a->remarks ?? '');
@@ -720,6 +820,11 @@ class StaffController extends Controller
                     'call_time' => (string) $callTime,
                 ];
             }
+            // Masked for staff: $calls above already captured the real
+            // number for the server-side PBX batch check. This covers
+            // both branches (call_logs phone/guardian_number and
+            // teacher_call_logs guardian_number).
+            $arr = $this->maskPhoneFields($arr);
             $out[(int) $arr['id']] = $arr;
         }
 
@@ -871,6 +976,8 @@ class StaffController extends Controller
             return response()->json(['success' => true, 'demos' => [], 'total' => 0]);
         }
         $rows = DB::table($table)->orderByDesc('id')->limit(50)->get();
+        // Masked defensively: these legacy tables are read with select(*).
+        $rows = $rows->map(fn ($r) => (object) $this->maskPhoneFields((array) $r));
         return response()->json(['success' => true, 'demos' => $rows, 'total' => count($rows)]);
     }
 
@@ -968,8 +1075,9 @@ class StaffController extends Controller
             $g = $guardians->get($r->guardian_id ?? 0);
             if ($g) {
                 $arr['guardian_name'] = $g->name ?? null;
-                $arr['guardian_phone'] = $g->phone ?? null;
-                $arr['phone'] = $g->phone ?? null;
+                // Masked: guardian's phone from the guardians table.
+                $arr['guardian_phone'] = $this->maskPhone($g->phone ?? null);
+                $arr['phone'] = $this->maskPhone($g->phone ?? null);
             }
             return $arr;
         });
@@ -1258,7 +1366,8 @@ class StaffController extends Controller
                 'teacher' => $t ? [
                     'id' => $t->id,
                     'name' => $t->name ?? $t->full_name ?? $t->teacher_name ?? null,
-                    'phone' => $t->phone ?? $t->phone_number ?? null,
+                    // Masked: teacher's phone in staff responses.
+                    'phone' => $this->maskPhone($t->phone ?? $t->phone_number ?? null),
                 ] : null,
             ];
         });
@@ -1273,6 +1382,8 @@ class StaffController extends Controller
         }
         $rows = DB::table('tuitions')
             ->orderByDesc('id')->limit(50)->get();
+        // Masked: rows carry gurdian_number in plain text.
+        $rows = $rows->map(fn ($r) => (object) $this->maskPhoneFields((array) $r));
         return response()->json(['success' => true, 'tuitions' => $rows]);
     }
 
@@ -1342,6 +1453,8 @@ class StaffController extends Controller
         if (in_array('updated_at', $cols, true)) $row['updated_at'] = now();
 
         $id = DB::table('tuitions')->insertGetId($row);
+        // Deliberately returns only the id — the guardian number just
+        // submitted (intake) is NOT echoed back.
         return response()->json([
             'success' => true,
             'message' => 'Tuition created.',
@@ -1394,6 +1507,8 @@ class StaffController extends Controller
             $row['updated_at'] = now();
         }
         DB::table('tuitions')->where('id', $id)->update($row);
+        // Deliberately returns only a message — a guardian number in
+        // the update is NOT echoed back.
         return response()->json([
             'success' => true,
             'message' => 'Tuition updated.',
@@ -1621,6 +1736,8 @@ class StaffController extends Controller
         ]);
         $rows = DB::table('teachers')
             ->select($cols)->orderByDesc('id')->limit(50)->get();
+        // Masked: rows carry phone / phone_number in plain text.
+        $rows = $rows->map(fn ($r) => (object) $this->maskPhoneFields((array) $r));
         return response()->json(['success' => true, 'teachers' => $rows]);
     }
 
@@ -1634,6 +1751,10 @@ class StaffController extends Controller
      * - Manage agent/admin → panel DB `teacher_call_logs`
      *   (caller_type + caller_id + caller_name), the same table the
      *   Manage website's Staff Call Logs page reads.
+     *
+     * The real guardian number is stored in these tables (the PBX
+     * recording lookup needs it); it is masked on every read by
+     * attachRecordingUrls(), never returned to staff.
      */
     private function logCall(Request $request, int $tuitionId, string $guardianNumber, string $status): ?int
     {

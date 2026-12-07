@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
+import '../../utils/phone_mask.dart';
 import '../../widgets/premium.dart';
 
 /// Guardian tutor requests: guardians who applied for a tutor and are
@@ -146,6 +147,12 @@ class _StaffGuardianRequestsScreenState
     final id = m['id'];
     final requestId = id is int ? id : int.tryParse('$id') ?? 0;
     final s = status.toLowerCase();
+    final requestPhone = (m['phone'] ??
+            m['guardian_phone'] ??
+            m['gurdian_number'] ??
+            m['guardian_number'] ??
+            '')
+        .toString();
     final isPending = s == 'pending';
     final canAssign = s == 'pending' || s == 'processing';
     return Padding(
@@ -169,9 +176,8 @@ class _StaffGuardianRequestsScreenState
               ],
             ),
             const SizedBox(height: 6),
-            if (m['phone'] != null || m['guardian_phone'] != null)
-              _row(Icons.phone_outlined,
-                  '${m['phone'] ?? m['guardian_phone']}'),
+            if (requestPhone.isNotEmpty)
+              _row(Icons.phone_outlined, maskPhone(requestPhone)),
             if (m['subjects'] != null || m['preferred_subjects'] != null)
               _row(Icons.menu_book_outlined,
                   'Subjects: ${m['subjects'] ?? m['preferred_subjects']}'),

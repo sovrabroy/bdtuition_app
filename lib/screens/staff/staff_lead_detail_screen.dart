@@ -3,13 +3,17 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
+import '../../utils/phone_mask.dart';
 import '../../widgets/premium.dart';
 
 /// Staff lead detail: full lead info, status change (via the API only),
 /// a call-note field, and everything the web panel's View Details has:
 ///
-///  * **Copy buttons** (web task #4) — tuition code, guardian phone and
-///    address can be copied, exactly like the tuition view-details link.
+///  * **Copy buttons** — tuition code and address can be copied, exactly
+///    like the tuition view-details link. The guardian phone has NO copy
+///    button: staff never see the real number (see below).
+///  * **Guardian phone is masked** — shown as `01XXX-XXXXXX — Hidden,
+///    call via Issabel`. Staff call through the Issabel bridge only.
 ///  * **Call Guardian** — masked click-to-call via Issabel: the backend
 ///    rings the staff member's own phone first and bridges to the guardian.
 ///  * **Approve Tuition** (web task #5) — approving sets the lead status
@@ -294,11 +298,10 @@ class _StaffLeadDetailScreenState extends State<StaffLeadDetailScreen> {
                           children: [
                             _row(Icons.person_outline, 'Guardian',
                                 _pick(lead, ['gurdian_name', 'guardian_name'])),
-                            _rowWithCopy(Icons.phone_outlined, 'Guardian Phone',
-                                phone.isEmpty ? null : phone,
-                                onCopy: phone.isEmpty
+                            _row(Icons.phone_outlined, 'Guardian Phone',
+                                phone.isEmpty
                                     ? null
-                                    : () => _copy('Guardian phone', phone)),
+                                    : hiddenPhoneLabel(phone)),
                             _rowWithCopy(Icons.confirmation_number_outlined,
                                 'Tuition Code', code.isEmpty ? null : code,
                                 onCopy: code.isEmpty

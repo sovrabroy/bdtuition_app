@@ -86,7 +86,7 @@ class _StaffCallLeadsScreenState extends State<StaffCallLeadsScreen> {
                 child: TextField(
                   controller: _searchCtrl,
                   decoration: InputDecoration(
-                    hintText: 'Search by name, phone or serial',
+                    hintText: 'Search by name or serial',
                     prefixIcon: const Icon(Icons.search),
                     suffixIcon: IconButton(
                       icon: const Icon(Icons.clear),
@@ -165,9 +165,8 @@ class _StaffCallLeadsScreenState extends State<StaffCallLeadsScreen> {
     final name = (m['name'] ?? 'Lead').toString();
     final serial = (m['serial_no'] ?? '').toString();
     final status = (m['status'] ?? '').toString();
-    final phone =
-        (m['phone'] ?? m['guardian_number'] ?? m['gurdian_number'] ?? '')
-            .toString();
+    // Guardian phone is intentionally NOT read here: staff must never
+    // see it — they call via the Issabel bridge (Call Guardian button).
     final calling = _callingId == leadId;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -206,15 +205,13 @@ class _StaffCallLeadsScreenState extends State<StaffCallLeadsScreen> {
                 icon: Icons.call_outlined,
               ),
             ),
-            if (phone.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              const Text(
-                'The backend rings your own phone first and bridges you '
-                'to the guardian.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppTheme.slate, fontSize: 12),
-              ),
-            ],
+            const SizedBox(height: 6),
+            const Text(
+              'The backend rings your own phone first and bridges you '
+              'to the guardian.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppTheme.slate, fontSize: 12),
+            ),
           ],
         ),
       ),

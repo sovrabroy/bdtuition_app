@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
+import '../../utils/phone_mask.dart';
 import '../../widgets/premium.dart';
 
 /// Staff teachers list: every teacher the staff member can assign to a
@@ -104,7 +105,7 @@ class _StaffTeachersScreenState extends State<StaffTeachersScreen> {
             ),
             if (phone.isNotEmpty) ...[
               const SizedBox(height: 6),
-              _row(Icons.phone_outlined, phone),
+              _row(Icons.phone_outlined, maskPhone(phone)),
             ],
             if (m['university'] != null)
               _row(Icons.school_outlined, '${m['university']}'),

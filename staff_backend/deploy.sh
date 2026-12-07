@@ -12,7 +12,7 @@ set -e
 cd ~/panel.bdtuition.com
 
 echo "== 0. PHP syntax check (new/changed files) =="
-for f in app/Http/Controllers/Api/StaffController.php app/Http/Controllers/Api/TeacherCheckInController.php app/Models/TeacherCheckIn.php routes/staff_api.php routes/teacher_checkin_api.php database/migrations/2026_12_08_000002_create_teacher_check_ins_table.php database/migrations/2026_12_08_000003_create_staff_assignment_comments_table.php database/migrations/2026_12_08_000004_create_staff_notifications_table.php; do
+for f in app/Http/Controllers/Api/StaffController.php app/Http/Controllers/Api/StaffAuthController.php app/Http/Controllers/Api/GuardianController.php app/Http/Controllers/Api/TeacherCheckInController.php app/Models/TeacherCheckIn.php routes/staff_api.php routes/teacher_checkin_api.php database/migrations/2026_12_08_000002_create_teacher_check_ins_table.php database/migrations/2026_12_08_000003_create_staff_assignment_comments_table.php database/migrations/2026_12_08_000004_create_staff_notifications_table.php; do
   [ -f "$f" ] && php -l "$f" || echo "  MISSING $f"
 done
 
@@ -46,6 +46,8 @@ php artisan cache:clear
 
 echo "== 6. Staff routes (expect 64: 44 old + 20 new 8 Dec 2026 — My Calls stats, assignment manage + comments, teacher manage + export/CV, requests queue, notifications, transactions) =="
 php artisan route:list | grep staff
+echo "== 6d. Manage Money + Misc routes (expect 15: tuitions delete/bulk x2/upload/manual-sms/cancellation x2, transactions POST, areas x3, teachers notify, settings x2, profile PUT) =="
+php artisan route:list | grep -E "staff/tuitions/(bulk|upload)|manual-sms|cancellation/(approve|reset)|staff/transactions|staff/areas|teachers/[0-9]+/notify|staff/settings|staff/profile"
 echo "== 6b. My Tuition routes (expect 13) =="
 php artisan route:list | grep my-tuitions
 echo "== 6c. Teacher check-in route (expect POST /demo/{id}/check-in) =="
@@ -59,6 +61,16 @@ echo "== 7. Guessed tables — VERIFY on this server (8 Dec 2026) =="
 #   - transactions: transactions / payments / teacher_payments / receipts / office_costs / expenses / office_expenses
 #   - teacher CV column: teachers.cv / cv_path / cv_file / resume
 #   - call-log statuses seen live: call_logs.status / teacher_call_logs.status
+#   - NEW 8 Dec 2026 (Manage Money + Misc): areas table (website proves
+#     only the `area` column; `city` is probed), settings table
+#     (key/value columns probed: key|setting_key|name x value|setting_value),
+#     teacher_notifications (inbox rows for Notify Teacher — migrate
+#     messaging_backend 2026_12_08_000003 first), staff_notifications
+#     (inbox rows for request-arrived / assigned / cancellation-filed —
+#     migrate staff 2026_12_08_000004 first).
+#   - Manual SMS needs an SMS gateway in .env or POST
+#     /staff/tuitions/{id}/manual-sms answers 503 (honest, never faked):
+#     SMS_GATEWAY_URL, SMS_GATEWAY_KEY (optional), SMS_GATEWAY_FROM (optional).
 echo "  SHOW TABLES LIKE '%number_request%'; SHOW TABLES LIKE '%transaction%';"
 echo "  SHOW TABLES LIKE '%payment%'; SHOW TABLES LIKE '%receipt%'; SHOW TABLES LIKE '%expense%'; SHOW TABLES LIKE '%office%';"
 echo "  Run in mysql (panel DB mohaqtzn_wp37 + call DB mohaqtzn_call), or via phpMyAdmin."

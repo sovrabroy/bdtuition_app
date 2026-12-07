@@ -93,7 +93,14 @@ lead detail, status, call-note, **call, approve**, assignments list +
 guardian-requests**, check-ins, আর **My Tuition-এর ১৩টা**, আর ৮ Dec
 2026-এর নতুন ২০টা: My Calls stats, assignment edit/delete +
 comments, teacher create/edit/delete/detail/export/CV, requests
-queue, notifications inbox, transactions)।
+queue, notifications inbox, transactions) — তার ওপর assignments-এর
+আরও ৪টা: `GET /staff/assignments/cancellations` (pending list),
+`GET /staff/assignments/{id}/recordings` (PBX recording URL সহ),
+`POST /staff/assignments/{id}/call-teacher` আর `.../call-guardian`
+(masked Issabel bridge)। Assignments-এর `?view=mine` (নিজের booked
+করা) আর reports-এর `report` key-ও যোগ হয়েছে। নতুন migration লাগে
+না — recordings/call `teacher_call_logs` টেবিলই ব্যবহার করে, comments
+`staff_assignment_comments` টেবিলের migration আগেই আছে।
 
 ## নতুন ফিচার (Call + Manage — একটাই Staff panel, একটাই login)
 
@@ -122,6 +129,14 @@ queue, notifications inbox, transactions)।
   assignment তৈরি হয় আর lead status আপনা-আপনি **Booked** হয়।
 - **Manage All Assignments** — assignment detail-এ comment-এর পাশেও
   **Cancellation Pending** badge দেখায় (শুধু status cell-এ নয়)।
+  Views: All / Mine (নিজের booked করা) / Complete / Canceled /
+  Reports। Standalone create screen থেকে tuition + teacher বেছে
+  assignment বানানো যায় (lead আপনা-আপনি Booked হয়)। Assignment
+  detail থেকে Call Teacher / Call Guardian (masked Issabel bridge,
+  নম্বর কখনো অ্যাপে আসে না), call recordings (PBX, signed URL-এ Play)
+  আর comments add/delete করা যায়। **Cancellation Requests** list-এ
+  pending cancellation গুলো দেখায় — approve/reject শুধু admin-ই
+  করতে পারে (অন্যরা 403 পায়)।
 - **Manage Tuitions** — tuition list থেকে tap করলে সেই tuition-এর
   View Details খোলে (call / approve / assign সব ওখানেই)।
 - **Guardian Requirement** — lead detail-এ guardian requirement আর

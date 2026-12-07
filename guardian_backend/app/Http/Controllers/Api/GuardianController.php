@@ -7,6 +7,8 @@ use App\Models\GuardianReview;
 use App\Models\GuardianTutorRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 
 /**
@@ -306,6 +308,12 @@ class GuardianController extends Controller
             'status'                 => 'pending',
         ]);
 
+        // M40: staff inbox — a guardian tutor request arrived. One
+        // broadcast for all Manage agents + one for the admin, in the
+        // same staff_notifications table the staff app reads. Best
+        // effort: never breaks the guardian's submission.
+        $this->notifyStaffOfRequest($req->id, (string) ($request->student_class ?? ''), (string) ($request->subjects ?? ''));
+
         return response()->json([
             'success' => true,
             'message' => 'Tutor request submitted. Our team will contact you.',
@@ -404,5 +412,49 @@ class GuardianController extends Controller
         $have = \Schema::getColumnListing($table);
         $cols = array_values(array_unique(array_intersect($wanted, $have)));
         return empty($cols) ? ['*'] : $cols;
+    }
+
+    /**
+     * M40 — staff inbox rows for a newly arrived guardian tutor
+     * request: one broadcast for all Manage agents and one for the
+     * Manage admin, in staff_notifications (same table/pattern as
+     * StaffController::notifyStaff). Best-effort — a missing table
+     * or any error never breaks the guardian's submission.
+     */
+    private function notifyStaffOfRequest(int $requestId, string $studentClass, string $subjects): void
+    {
+        try {
+            if (! Schema::hasTable('staff_notifications')) return;
+            $cols = Schema::getColumnListing('staff_notifications');
+            $row = [];
+            if (in_array('title', $cols, true)) $row['title'] = 'New tutor request';
+            if (in_array('body', $cols, true)) {
+                $row['body'] = 'A guardian asked for a tutor'
+                    . ($studentClass !== '' ? ' (Class '.$studentClass.')' : '')
+                    . ($subjects !== '' ? ' — '.$subjects : '')
+                    . ' (request #'.$requestId.').';
+            }
+            if (in_array('kind', $cols, true)) $row['kind'] = 'request_arrived';
+            if (in_array('related_type', $cols, true)) $row['related_type'] = 'guardian_request';
+            if (in_array('related_id', $cols, true)) $row['related_id'] = $requestId;
+            if (in_array('is_read', $cols, true)) $row['is_read'] = 0;
+            if (in_array('created_at', $cols, true)) $row['created_at'] = now();
+            if (empty($row)) return;
+            if (in_array('staff_source', $cols, true) && in_array('staff_id', $cols, true)) {
+                $adminId = null;
+                if (Schema::hasTable('admin')) {
+                    $admin = DB::table('admin')->orderBy('id')->first();
+                    $adminId = $admin ? (int) $admin->id : null;
+                }
+                DB::table('staff_notifications')->insert(
+                    array_merge($row, ['staff_source' => 'manage_agent', 'staff_id' => null])
+                );
+                DB::table('staff_notifications')->insert(
+                    array_merge($row, ['staff_source' => 'manage_admin', 'staff_id' => $adminId])
+                );
+            }
+        } catch (\Throwable $e) {
+            Log::warning('guardian request staff notify failed', ['error' => $e->getMessage()]);
+        }
     }
 }

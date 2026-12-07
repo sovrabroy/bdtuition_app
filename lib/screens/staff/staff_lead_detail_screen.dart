@@ -178,8 +178,51 @@ class _StaffLeadDetailScreenState extends State<StaffLeadDetailScreen> {
     if (ok) _load();
   }
 
-  Future<void> _approve() async {
-    final ok = await showDialog<bool>(
+  /// M10 — Manual SMS to the guardian. The number is resolved
+  /// server-side and never shown here; until an SMS gateway is
+  /// configured the backend answers 503 and the message is shown.
+  Future<void> _smsGuardian() async {
+    final ctrl = TextEditingController();
+    final message = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('SMS Guardian'),
+        content: TextField(
+          controller: ctrl,
+          maxLines: 4,
+          maxLength: 500,
+          decoration: const InputDecoration(
+            hintText: 'Write the message to the guardian…',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: const Text('Send SMS')),
+        ],
+      ),
+    );
+    if (message == null || message.isEmpty || !mounted) return;
+    setState(() => _calling = true);
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final res = await staff.sendManualSms(widget.leadId, message);
+    if (!mounted) return;
+    setState(() => _calling = false);
+    final ok = res['success'] == true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(res['message']?.toString() ??
+            (ok ? 'SMS sent' : 'Could not send the SMS')),
+        backgroundColor: ok ? AppTheme.successColor : AppTheme.errorColor,
+      ),
+    );
+  }
+
+  Future<void> _approve() async {    final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Approve this tuition?'),
@@ -343,6 +386,21 @@ class _StaffLeadDetailScreenState extends State<StaffLeadDetailScreen> {
                       const Text(
                         'The backend rings your own phone first and bridges '
                         'you to the guardian.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: AppTheme.slate, fontSize: 12),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: _calling ? null : _smsGuardian,
+                        icon: const Icon(Icons.sms_outlined, size: 19),
+                        label: const Text('SMS Guardian'),
+                        style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 46)),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'The SMS goes to the masked guardian number — it is '
+                        'never shown in the app.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: AppTheme.slate, fontSize: 12),
                       ),

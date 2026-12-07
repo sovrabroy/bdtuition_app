@@ -47,7 +47,7 @@ class _StaffTransactionsScreenState extends State<StaffTransactionsScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               DropdownButtonFormField<String>(
-                value: kind,
+                initialValue: kind,
                 decoration: const InputDecoration(
                     labelText: 'Type', border: OutlineInputBorder()),
                 items: const [

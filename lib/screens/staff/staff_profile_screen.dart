@@ -5,6 +5,7 @@ import '../../providers/staff_provider.dart';
 import '../../widgets/premium.dart';
 import '../auth/welcome_screen.dart';
 import 'staff_change_password_screen.dart';
+import 'staff_settings_screen.dart';
 
 /// Staff profile tab: staff details from the session (refreshed from the
 /// server on open), plus logout.
@@ -133,6 +134,21 @@ class _StaffProfileScreenState extends State<StaffProfileScreen> {
                 ErrorStateView(
                     message: staff.error!, onRetry: staff.loadProfile),
               const SizedBox(height: AppTheme.gapXl),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const StaffSettingsScreen(),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.settings_outlined),
+                label: const Text('Edit Profile & Settings'),
+                style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 48)),
+              ),
+              const SizedBox(height: AppTheme.gapMd),
               OutlinedButton.icon(
                 onPressed: () {
                   Navigator.push(

@@ -216,6 +216,86 @@ class StaffAuthController extends Controller
         ]);
     }
 
+    /**
+     * M37 — Edit the staff member's OWN profile (PUT /staff/profile).
+     *
+     * Only safe identity fields, and only into columns that exist:
+     * - Manage Agent (agents: name, phone_number, extension — the
+     *   columns the model doc confirms). Username, password, status
+     *   and role are NEVER writable here (password has its own
+     *   change-password endpoint).
+     * - Manage Admin (admin: extension only — the table has no name
+     *   or email column).
+     * - Call Staff: name / phone / phone_number / email, when the
+     *   Call DB users table has those columns.
+     */
+    public function updateProfile(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'name' => 'nullable|string|max:255',
+            'phone' => 'nullable|string|max:30',
+            'phone_number' => 'nullable|string|max:30',
+            'email' => 'nullable|string|max:255',
+            'extension' => 'nullable|string|max:20',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false, 'message' => $validator->errors()->first(),
+            ], 422);
+        }
+
+        $user = $request->user();
+        $source = static::sourceOf($user);
+        $phone = $request->input('phone_number', $request->input('phone'));
+
+        if ($source === 'manage_agent') {
+            $cols = Schema::getColumnListing('agents');
+            $row = [];
+            foreach (['name' => $request->input('name'),
+                      'phone_number' => $phone,
+                      'extension' => $request->input('extension')] as $col => $value) {
+                if (in_array($col, $cols, true) && $value !== null && $value !== '') {
+                    $row[$col] = $value;
+                }
+            }
+            if (empty($row)) {
+                return response()->json(['success' => false, 'message' => 'Nothing to update.'], 422);
+            }
+            \DB::table('agents')->where('id', $user->id)->update($row);
+        } elseif ($source === 'manage_admin') {
+            $cols = Schema::getColumnListing('admin');
+            if (! in_array('extension', $cols, true) || ! $request->filled('extension')) {
+                return response()->json(['success' => false, 'message' => 'Nothing to update.'], 422);
+            }
+            \DB::table('admin')->where('id', $user->id)
+                ->update(['extension' => $request->input('extension')]);
+        } else {
+            $table = config('staff.table', 'staff');
+            $cols = $this->staffSchema()->getColumnListing($table);
+            $row = [];
+            foreach (['name' => $request->input('name'),
+                      'phone' => $phone, 'phone_number' => $phone,
+                      'email' => $request->input('email'),
+                      'extension' => $request->input('extension')] as $col => $value) {
+                if (in_array($col, $cols, true) && $value !== null && $value !== '') {
+                    $row[$col] = $value;
+                }
+            }
+            if (empty($row)) {
+                return response()->json(['success' => false, 'message' => 'Nothing to update.'], 422);
+            }
+            $this->staffDb()->table($table)->where('id', $user->id)->update($row);
+        }
+
+        // Re-read the user so the response shows the saved values.
+        $fresh = $request->user()->fresh();
+        return response()->json([
+            'success' => true,
+            'message' => 'Profile updated.',
+            'staff' => $this->present($fresh ?? $user, $source),
+        ]);
+    }
+
     // ---- source lookups -------------------------------------------------
 
     /** Manage Agent by username or phone_number. */

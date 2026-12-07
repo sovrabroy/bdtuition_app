@@ -15,6 +15,8 @@ import 'staff_my_calls_screen.dart';
 import 'staff_requests_screen.dart';
 import 'staff_notifications_screen.dart';
 import 'staff_transactions_screen.dart';
+import 'staff_areas_screen.dart';
+import 'staff_settings_screen.dart';
 import 'staff_demos_screen.dart';
 import 'staff_guardian_requests_screen.dart';
 import 'staff_assignment_cancellations_screen.dart';
@@ -283,6 +285,14 @@ class _DashboardTab extends StatelessWidget {
                     'Guardians waiting for a tutor',
                     null,
                     screen: const StaffGuardianRequestsScreen()),
+                const SizedBox(height: 10),
+                _quickAction(context, Icons.place_outlined, 'Areas',
+                    'Manage the areas tuitions are posted in', null,
+                    screen: const StaffAreasScreen()),
+                const SizedBox(height: 10),
+                _quickAction(context, Icons.settings_outlined, 'Settings',
+                    'Your profile and the office WhatsApp numbers', null,
+                    screen: const StaffSettingsScreen()),
                 const SizedBox(height: AppTheme.gapMd),
                 const Text(
                   'Counts come from the live staff API. If a count shows 0, '

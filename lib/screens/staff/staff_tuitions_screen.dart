@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
@@ -10,6 +11,15 @@ import 'staff_tuition_form_screen.dart';
 /// Staff tuitions list: all recent tuitions from the live staff API.
 /// Tap a tuition to open its details; the pencil opens the edit form,
 /// and "New Tuition" creates one (always as a New lead).
+///
+/// M5/M6 — long-press a card to start multi-select, then bulk-delete
+/// or bulk-set the status (Available / Pending / Processing only —
+/// Booked is auto on assignment, Cancelled only on admin approval).
+/// M7 — "Upload CSV" imports tuitions from a .csv in the website's
+/// column order. M9 — the phone button calls the guardian through
+/// the Issabel bridge (number stays masked). M11 — a tuition with a
+/// pending cancellation shows a badge, and the admin gets Approve /
+/// Reset buttons right on the card.
 class StaffTuitionsScreen extends StatefulWidget {
   const StaffTuitionsScreen({super.key});
 
@@ -18,12 +28,35 @@ class StaffTuitionsScreen extends StatefulWidget {
 }
 
 class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
+  final Set<int> _selected = {};
+  bool _busy = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Provider.of<StaffProvider>(context, listen: false).loadTuitions();
     });
+  }
+
+  int? _idOf(dynamic item) {
+    final m = item as Map<String, dynamic>? ?? {};
+    final id = m['id'];
+    if (id is int) return id;
+    return int.tryParse('$id');
+  }
+
+  bool _isPendingCancellation(dynamic item) {
+    final m = item as Map<String, dynamic>? ?? {};
+    return (m['explanation_approval'] ?? '').toString().toLowerCase() ==
+        'pending';
+  }
+
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
   }
 
   Future<void> _openForm([Map<String, dynamic>? tuition]) async {
@@ -38,25 +71,202 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
     }
   }
 
+  Future<void> _callGuardian(int id) async {
+    setState(() => _busy = true);
+    final res = await Provider.of<StaffProvider>(context, listen: false)
+        .callLead(id);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    _snack((res['message'] ?? (res['success'] == true
+            ? 'Calling — your phone will ring first.'
+            : 'Could not start the call'))
+        .toString());
+  }
+
+  Future<void> _deleteOne(int id, String label) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete tuition?'),
+        content: Text('Delete $label? This cannot be undone.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    final res = await Provider.of<StaffProvider>(context, listen: false)
+        .deleteTuition(id);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    _snack((res['message'] ?? 'Could not delete the tuition').toString());
+  }
+
+  Future<void> _bulkDelete() async {
+    if (_selected.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete tuitions?'),
+        content: Text(
+            'Delete ${_selected.length} selected tuition(s)? This cannot be undone.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    final res = await Provider.of<StaffProvider>(context, listen: false)
+        .bulkDeleteTuitions(_selected.toList());
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (res['success'] == true) _selected.clear();
+    });
+    _snack((res['message'] ?? 'Could not delete').toString());
+  }
+
+  Future<void> _bulkStatus(String status) async {
+    if (_selected.isEmpty) return;
+    setState(() => _busy = true);
+    final res = await Provider.of<StaffProvider>(context, listen: false)
+        .bulkUpdateTuitionStatus(_selected.toList(), status);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (res['success'] == true) _selected.clear();
+    });
+    _snack((res['message'] ?? 'Could not update').toString());
+  }
+
+  Future<void> _uploadCsv() async {
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['csv', 'txt'],
+    );
+    final file = picked?.files.single;
+    if (file == null || file.path == null) {
+      if (file != null) _snack('Could not read that file from the phone.');
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _busy = true);
+    final res = await Provider.of<StaffProvider>(context, listen: false)
+        .uploadTuitionsCsv(file.path!, file.name);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    _snack((res['message'] ?? 'Upload failed').toString());
+  }
+
+  Future<void> _decideCancellation(int id, bool approve) async {
+    setState(() => _busy = true);
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final res = approve
+        ? await staff.approveTuitionCancellation(id)
+        : await staff.resetTuitionToAvailable(id);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    _snack((res['message'] ?? 'Could not update').toString());
+  }
+
   @override
   Widget build(BuildContext context) {
     return Consumer<StaffProvider>(
       builder: (context, staff, _) {
+        final selecting = _selected.isNotEmpty;
         return Column(
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: () => _openForm(),
-                  icon: const Icon(Icons.add_outlined, size: 19),
-                  label: const Text('New Tuition'),
-                  style: ElevatedButton.styleFrom(
-                      minimumSize: const Size(0, 46)),
-                ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () => _openForm(),
+                      icon: const Icon(Icons.add_outlined, size: 19),
+                      label: const Text('New Tuition'),
+                      style: ElevatedButton.styleFrom(
+                          minimumSize: const Size(0, 46)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _uploadCsv,
+                    icon: const Icon(Icons.upload_file_outlined, size: 19),
+                    label: const Text('Upload CSV'),
+                    style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 46)),
+                  ),
+                ],
               ),
             ),
+            if (selecting)
+              Container(
+                margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppTheme.sageSoft,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                ),
+                child: Row(
+                  children: [
+                    Text('${_selected.length} selected',
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: () => setState(_selected.clear),
+                      child: const Text('Clear'),
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: 'Set status',
+                      onSelected: _bulkStatus,
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                            value: 'Available', child: Text('Available')),
+                        PopupMenuItem(
+                            value: 'Pending', child: Text('Pending')),
+                        PopupMenuItem(
+                            value: 'Processing', child: Text('Processing')),
+                      ],
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('Set status'),
+                          Icon(Icons.arrow_drop_down, size: 18),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline,
+                          color: AppTheme.errorColor),
+                      tooltip: 'Delete selected',
+                      onPressed: _busy ? null : _bulkDelete,
+                    ),
+                  ],
+                ),
+              ),
+            if (selecting)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 6, 16, 0),
+                child: Text(
+                  'Long-press a card to select more. Booked / Cancelled cannot be set by hand.',
+                  style: TextStyle(color: AppTheme.slate, fontSize: 12),
+                ),
+              ),
             Expanded(
               child: RefreshIndicator(
                 onRefresh: staff.loadTuitions,
@@ -101,7 +311,9 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
     final m = item as Map<String, dynamic>? ?? {};
     final code = (m['tuition_code'] ?? m['code'] ?? '').toString();
     final status = (m['status'] ?? '').toString();
-    final id = m['id'];
+    final id = _idOf(item);
+    final pendingCancel = _isPendingCancellation(item);
+    final selected = id != null && _selected.contains(id);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: PremiumCard(
@@ -113,16 +325,32 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
                   context,
                   MaterialPageRoute(
                     builder: (_) => StaffLeadDetailScreen(
-                      leadId: id is int ? id : int.tryParse('$id') ?? 0,
+                      leadId: id,
                       leadTitle: code.isEmpty ? 'Tuition' : code,
                     ),
                   ),
                 ),
+        onLongPress: id == null
+            ? null
+            : () => setState(() {
+                  selected ? _selected.remove(id) : _selected.add(id);
+                }),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
+                if (_selected.isNotEmpty)
+                  Checkbox(
+                    value: selected,
+                    onChanged: id == null
+                        ? null
+                        : (v) => setState(() {
+                              v == true
+                                  ? _selected.add(id)
+                                  : _selected.remove(id);
+                            }),
+                  ),
                 Expanded(
                   child: Text(
                     code.isEmpty ? 'Tuition' : code,
@@ -130,6 +358,21 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
                         fontSize: 16, fontWeight: FontWeight.w800),
                   ),
                 ),
+                if (pendingCancel)
+                  Container(
+                    margin: const EdgeInsets.only(right: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFD6E7),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Text('Cancel Pending',
+                        style: TextStyle(
+                            color: AppTheme.errorColor,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600)),
+                  ),
                 if (status.isNotEmpty)
                   Container(
                     padding:
@@ -144,31 +387,6 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
                             fontSize: 12,
                             fontWeight: FontWeight.w600)),
                   ),
-                IconButton(
-                  icon: const Icon(Icons.chat_bubble_outline, size: 20),
-                  tooltip: 'Message about this tuition',
-                  onPressed: id == null
-                      ? null
-                      : () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => ChatScreen(
-                                tuitionId:
-                                    id is int ? id : int.tryParse('$id') ?? 0,
-                                title: code.isEmpty
-                                    ? 'Tuition Chat'
-                                    : 'Chat — $code',
-                                role: ChatRole.staff,
-                              ),
-                            ),
-                          ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.edit_outlined, size: 20),
-                  tooltip: 'Edit tuition',
-                  onPressed: () => _openForm(
-                      Map<String, dynamic>.from(m)),
-                ),
               ],
             ),
             const SizedBox(height: 6),
@@ -184,6 +402,80 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
               _row(Icons.payments_outlined, 'Salary ৳${m['salary']}'),
             if (m['gurdian_name'] != null)
               _row(Icons.person_outline, 'Guardian: ${m['gurdian_name']}'),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.call_outlined, size: 20),
+                  tooltip: 'Call guardian (Issabel — number stays masked)',
+                  onPressed: (id == null || _busy)
+                      ? null
+                      : () => _callGuardian(id),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.chat_bubble_outline, size: 20),
+                  tooltip: 'Message about this tuition',
+                  onPressed: id == null
+                      ? null
+                      : () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ChatScreen(
+                                tuitionId: id,
+                                title: code.isEmpty
+                                    ? 'Tuition Chat'
+                                    : 'Chat — $code',
+                                role: ChatRole.staff,
+                              ),
+                            ),
+                          ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.edit_outlined, size: 20),
+                  tooltip: 'Edit tuition',
+                  onPressed: () => _openForm(
+                      Map<String, dynamic>.from(m)),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline, size: 20),
+                  tooltip: 'Delete tuition',
+                  onPressed: (id == null || _busy)
+                      ? null
+                      : () => _deleteOne(
+                          id, code.isEmpty ? 'this tuition' : code),
+                ),
+                const Spacer(),
+                if (pendingCancel)
+                  Consumer<StaffProvider>(
+                    builder: (context, staff, _) {
+                      if (!staff.isAdmin) {
+                        return const Text(
+                          'Waiting for admin decision',
+                          style: TextStyle(
+                              color: AppTheme.slate, fontSize: 12),
+                        );
+                      }
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () => _decideCancellation(id!, false),
+                            child: const Text('Reset to Available'),
+                          ),
+                          ElevatedButton(
+                            onPressed: _busy
+                                ? null
+                                : () => _decideCancellation(id!, true),
+                            child: const Text('Approve Cancel'),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+              ],
+            ),
           ],
         ),
       ),

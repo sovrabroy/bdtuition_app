@@ -71,7 +71,7 @@ class StaffProvider with ChangeNotifier {
       final res = await _api.login(loginInput, password);
       final data = res.data;
       if (data is Map && data['success'] == true) {
-        await _persistSession(data);
+        await _persistSession(Map<String, dynamic>.from(data));
         _setLoading(false);
         return true;
       }

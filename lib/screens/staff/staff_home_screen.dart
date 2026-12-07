@@ -85,7 +85,7 @@ class _DashboardTab extends StatelessWidget {
     return Consumer<StaffProvider>(
       builder: (context, staff, _) {
         final d = staff.dashboard;
-        int num(String key) {
+        int countOf(String key) {
           final v = d[key];
           if (v is num) return v.toInt();
           return int.tryParse('$v') ?? 0;
@@ -147,22 +147,22 @@ class _DashboardTab extends StatelessWidget {
                   crossAxisSpacing: 12,
                   childAspectRatio: 1.6,
                   children: [
-                    _stat('Total Leads', num('total_leads'),
+                    _stat('Total Leads', countOf('total_leads'),
                         Icons.call_outlined),
-                    _stat('New Leads', num('new_leads'),
+                    _stat('New Leads', countOf('new_leads'),
                         Icons.fiber_new_outlined),
-                    _stat('Contacted', num('contacted_leads'),
+                    _stat('Contacted', countOf('contacted_leads'),
                         Icons.phone_in_talk_outlined),
-                    _stat('Booked', num('booked_leads'),
+                    _stat('Booked', countOf('booked_leads'),
                         Icons.check_circle_outline),
-                    _stat('Assignments', num('total_assignments'),
+                    _stat('Assignments', countOf('total_assignments'),
                         Icons.assignment_turned_in_outlined),
-                    _stat('Tuitions', num('total_tuitions'),
+                    _stat('Tuitions', countOf('total_tuitions'),
                         Icons.school_outlined),
-                    _stat('Teachers', num('total_teachers'),
+                    _stat('Teachers', countOf('total_teachers'),
                         Icons.people_outline),
                     _stat('Guardian Requests',
-                        num('total_guardian_requests'),
+                        countOf('total_guardian_requests'),
                         Icons.family_restroom_outlined),
                   ],
                 ),

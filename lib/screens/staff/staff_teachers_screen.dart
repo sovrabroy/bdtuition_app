@@ -1,12 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
 import '../../utils/phone_mask.dart';
 import '../../widgets/premium.dart';
+import '../chat/chat_screen.dart';
+import 'staff_teacher_detail_screen.dart';
 
 /// Staff teachers list: every teacher the staff member can assign to a
-/// tuition. Read from the live staff API; empty = honestly empty.
+/// tuition. Tap a teacher for details + CV; create / edit / delete
+/// from here. Export opens the CSV in a dialog with a copy button —
+/// the app has no file-download flow, and the export URL needs the
+/// Bearer token, so it is never opened in a browser.
 class StaffTeachersScreen extends StatefulWidget {
   const StaffTeachersScreen({super.key});
 
@@ -15,6 +21,8 @@ class StaffTeachersScreen extends StatefulWidget {
 }
 
 class _StaffTeachersScreenState extends State<StaffTeachersScreen> {
+  bool _exporting = false;
+
   @override
   void initState() {
     super.initState();
@@ -23,10 +31,226 @@ class _StaffTeachersScreenState extends State<StaffTeachersScreen> {
     });
   }
 
+  void _snack(String? message, bool ok, [String fallback = '']) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message ?? fallback),
+        backgroundColor: ok ? AppTheme.successColor : AppTheme.errorColor,
+      ),
+    );
+  }
+
+  int _asInt(dynamic v) => v is int ? v : int.tryParse('$v') ?? 0;
+
+  Future<void> _export() async {
+    setState(() => _exporting = true);
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final res = await staff.exportTeachers();
+    if (!mounted) return;
+    setState(() => _exporting = false);
+    if (res['success'] != true) {
+      _snack(res['message']?.toString(), false, 'Could not export teachers');
+      return;
+    }
+    final csv = (res['csv'] ?? '').toString();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Teachers Export (CSV)'),
+        content: SizedBox(
+          width: double.maxFinite,
+          height: MediaQuery.of(ctx).size.height * 0.6,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              csv.isEmpty ? 'No data returned.' : csv,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: csv));
+              ScaffoldMessenger.of(ctx).showSnackBar(
+                const SnackBar(content: Text('CSV copied to clipboard.')),
+              );
+            },
+            child: const Text('Copy'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Create / edit form. Fields sent: name, phone, email, university,
+  /// department, gender, subjects — the backend accepts name/phone
+  /// plus the rest.
+  Future<void> _openTeacherForm({Map<String, dynamic>? existing}) async {
+    final isEdit = existing != null;
+    final ctrls = <String, TextEditingController>{
+      'name': TextEditingController(
+          text: (existing?['name'] ?? existing?['full_name'] ?? '')
+              .toString()),
+      'phone': TextEditingController(
+          text: (existing?['phone'] ?? existing?['phone_number'] ?? '')
+              .toString()),
+      'email': TextEditingController(
+          text: (existing?['email'] ?? '').toString()),
+      'university': TextEditingController(
+          text: (existing?['university'] ?? '').toString()),
+      'department': TextEditingController(
+          text: (existing?['department'] ?? '').toString()),
+      'gender': TextEditingController(
+          text: (existing?['gender'] ?? '').toString()),
+      'subjects': TextEditingController(
+          text: (existing?['subjects'] ??
+                      existing?['prefered_subjects'] ??
+                      '')
+                  .toString()),
+    };
+    const labels = {
+      'name': 'Name',
+      'phone': 'Phone',
+      'email': 'Email',
+      'university': 'University',
+      'department': 'Department',
+      'gender': 'Gender',
+      'subjects': 'Subjects',
+    };
+    var saving = false;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => AlertDialog(
+          title: Text(isEdit ? 'Edit Teacher' : 'Add Teacher'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: labels.entries.map((e) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: TextField(
+                    controller: ctrls[e.key],
+                    keyboardType: e.key == 'phone'
+                        ? TextInputType.phone
+                        : TextInputType.text,
+                    decoration: InputDecoration(
+                      labelText: e.value +
+                          (e.key == 'name' ? ' *' : ''),
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (ctrls['name']!.text.trim().isEmpty) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                          const SnackBar(
+                              content: Text('Name is required.')),
+                        );
+                        return;
+                      }
+                      setSheet(() => saving = true);
+                      final staff = Provider.of<StaffProvider>(context,
+                          listen: false);
+                      final data = <String, dynamic>{
+                        for (final e in ctrls.entries)
+                          if (e.value.text.trim().isNotEmpty)
+                            e.key: e.value.text.trim(),
+                      };
+                      final res = isEdit
+                          ? await staff.updateTeacher(
+                              _asInt(existing['id']), data)
+                          : await staff.createTeacher(data);
+                      if (!ctx.mounted) return;
+                      Navigator.pop(ctx, res['success'] == true);
+                      if (mounted) {
+                        _snack(
+                            res['message']?.toString(),
+                            res['success'] == true,
+                            res['success'] == true
+                                ? (isEdit
+                                    ? 'Teacher updated'
+                                    : 'Teacher created')
+                                : 'Could not save teacher');
+                      }
+                    },
+              child: Text(saving ? 'Saving…' : 'Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved == true && mounted) {
+      Provider.of<StaffProvider>(context, listen: false).loadTeachers();
+    }
+  }
+
+  Future<void> _deleteTeacher(Map<String, dynamic> teacher) async {
+    final name = (teacher['name'] ?? 'this teacher').toString();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete teacher?'),
+        content: Text('Delete "$name"? This cannot be undone.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final res = await staff.deleteTeacher(_asInt(teacher['id']));
+    if (!mounted) return;
+    // 422 (teacher has active assignments) surfaces the backend
+    // message as-is.
+    _snack(res['message']?.toString(), res['success'] == true,
+        res['success'] == true
+            ? 'Teacher deleted'
+            : 'Could not delete teacher');
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Teachers')),
+      appBar: AppBar(
+        title: const Text('Teachers'),
+        actions: [
+          IconButton(
+            icon: _exporting
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.download_outlined),
+            tooltip: 'Export CSV',
+            onPressed: _exporting ? null : _export,
+          ),
+          IconButton(
+            icon: const Icon(Icons.person_add_outlined),
+            tooltip: 'Add Teacher',
+            onPressed: () => _openTeacherForm(),
+          ),
+        ],
+      ),
       body: Consumer<StaffProvider>(
         builder: (context, staff, _) {
           return RefreshIndicator(
@@ -45,7 +269,7 @@ class _StaffTeachersScreenState extends State<StaffTeachersScreen> {
                                   icon: Icons.people_outline,
                                   title: 'No teachers found',
                                   message:
-                                      'Teachers will appear here once they register.',
+                                      'Teachers will appear here once they register — or add one with the + button above.',
                                   action: OutlinedButton.icon(
                                     onPressed: staff.loadTeachers,
                                     icon: const Icon(Icons.refresh),
@@ -72,9 +296,24 @@ class _StaffTeachersScreenState extends State<StaffTeachersScreen> {
         .toString();
     final code = (m['teacher_code'] ?? m['code'] ?? '').toString();
     final phone = (m['phone'] ?? m['phone_number'] ?? '').toString();
+    final id = _asInt(m['id']);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: PremiumCard(
+        onTap: id == 0
+            ? null
+            : () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => StaffTeacherDetailScreen(
+                        teacherId: id, title: name),
+                  ),
+                ).then((_) {
+                  if (mounted) {
+                    Provider.of<StaffProvider>(context, listen: false)
+                        .loadTeachers();
+                  }
+                }),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -100,6 +339,40 @@ class _StaffTeachersScreenState extends State<StaffTeachersScreen> {
                                 color: AppTheme.slate, fontSize: 13)),
                     ],
                   ),
+                ),
+                // Per-teacher chat (M16): the per-tuition ChatScreen
+                // thread of the teacher's latest assignment. No
+                // assignment yet => no thread to open, button disabled.
+                IconButton(
+                  icon: const Icon(Icons.chat_bubble_outline, size: 20),
+                  tooltip: _asInt(m['tuition_id']) == 0
+                      ? 'No tuition assigned yet'
+                      : 'Message about this teacher\u2019s tuition',
+                  onPressed: _asInt(m['tuition_id']) == 0
+                      ? null
+                      : () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ChatScreen(
+                                tuitionId: _asInt(m['tuition_id']),
+                                title: code.isEmpty
+                                    ? 'Chat with $name'
+                                    : 'Chat — $code',
+                                role: ChatRole.staff,
+                              ),
+                            ),
+                          ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.edit_outlined, size: 20),
+                  tooltip: 'Edit',
+                  onPressed: () => _openTeacherForm(existing: m),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline, size: 20),
+                  color: AppTheme.errorColor,
+                  tooltip: 'Delete',
+                  onPressed: () => _deleteTeacher(m),
                 ),
               ],
             ),

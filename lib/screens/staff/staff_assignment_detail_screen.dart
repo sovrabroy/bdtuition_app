@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
+import '../../utils/phone_mask.dart';
 import '../../widgets/premium.dart';
 
 /// Staff assignment detail: which teacher, which tuition, the assignment
@@ -27,14 +29,87 @@ class StaffAssignmentDetailScreen extends StatefulWidget {
 class _StaffAssignmentDetailScreenState
     extends State<StaffAssignmentDetailScreen> {
   Map<String, dynamic>? _assignment;
+  List<dynamic> _comments = [];
+  List<dynamic> _recordings = [];
+  bool _recordingsLoading = false;
+  String? _recordingsError;
   bool _loading = true;
   String? _error;
   bool _deciding = false;
+  bool _editing = false;
+  bool _deleting = false;
+  bool _addingComment = false;
+  String? _calling; // 'teacher' | 'guardian' while a call is starting
+  final _commentCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _commentCtrl.dispose();
+    super.dispose();
+  }
+
+  bool get _isClosed {
+    final s = (_assignment?['status'] ?? '').toString().toLowerCase();
+    return s.contains('cancel') || s.contains('complet');
+  }
 
   @override
   void initState() {
     super.initState();
     _load();
+    _loadRecordings();
+  }
+
+  /// Recordings of the calls about this assignment (M23). The backend
+  /// lists the tuition's teacher_call_logs rows and attaches a signed
+  /// recording_url per row when the PBX has one; opening the URL
+  /// streams the audio (same pattern as the call-logs screen).
+  Future<void> _loadRecordings() async {
+    setState(() {
+      _recordingsLoading = true;
+      _recordingsError = null;
+    });
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final res = await staff.getAssignmentRecordings(widget.assignmentId);
+    if (!mounted) return;
+    setState(() {
+      _recordingsLoading = false;
+      if (res['success'] == true) {
+        _recordings = (res['recordings'] as List?) ?? [];
+      } else {
+        _recordingsError =
+            res['message']?.toString() ?? 'Could not load recordings.';
+      }
+    });
+  }
+
+  Future<void> _openRecording(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open the recording.')),
+      );
+    }
+  }
+
+  /// Masked Issabel call to the assignment's teacher / guardian (M24).
+  /// The number is resolved server-side only — the app never sees it
+  /// and only shows the backend's message. Numbers on screen stay
+  /// masked (01XXX-XXXXXX).
+  Future<void> _callParty(String party) async {
+    setState(() => _calling = party);
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final res = party == 'teacher'
+        ? await staff.callAssignmentTeacher(widget.assignmentId)
+        : await staff.callAssignmentGuardian(widget.assignmentId);
+    if (!mounted) return;
+    setState(() => _calling = null);
+    final ok = res['success'] == true;
+    _snack(res['message']?.toString(), ok,
+        ok ? 'Calling…' : 'Could not start the call');
+    if (ok) _loadRecordings();
   }
 
   Future<void> _decideCancellation(bool approve) async {
@@ -79,6 +154,202 @@ class _StaffAssignmentDetailScreenState
     if (success) _load();
   }
 
+  void _snack(String? message, bool ok, [String fallback = '']) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message ?? fallback),
+        backgroundColor: ok ? AppTheme.successColor : AppTheme.errorColor,
+      ),
+    );
+  }
+
+  /// Edit teacher / date / comment. Only for open assignments — never
+  /// Booked/Cancelled by hand (no such fields exist here either).
+  Future<void> _editAssignment() async {
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    if (staff.teachers.isEmpty) await staff.loadTeachers();
+    if (!mounted) return;
+    final a = _assignment ?? {};
+    int? selectedTeacherId;
+    final currentTeacherId = a['teacher'] is Map
+        ? int.tryParse('${(a['teacher'] as Map)['id']}')
+        : int.tryParse('${a['teacher_id']}');
+    if (currentTeacherId != null) selectedTeacherId = currentTeacherId;
+    DateTime? selectedDate;
+    final currentDate = (a['date'] ?? a['assigned_date'] ?? '').toString();
+    if (currentDate.length >= 10) {
+      selectedDate = DateTime.tryParse(currentDate.substring(0, 10));
+    }
+    final commentCtrl = TextEditingController(
+        text: (a['comment'] ?? a['remarks'] ?? '').toString());
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => AlertDialog(
+          title: const Text('Edit Assignment'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DropdownButtonFormField<int>(
+                  initialValue: selectedTeacherId,
+                  decoration:
+                      const InputDecoration(labelText: 'Teacher'),
+                  items: staff.teachers.map((t) {
+                    final m = t as Map<String, dynamic>? ?? {};
+                    final id = m['id'];
+                    final name = (m['name'] ??
+                            m['full_name'] ??
+                            m['teacher_name'] ??
+                            'Teacher')
+                        .toString();
+                    return DropdownMenuItem<int>(
+                      value: id is int ? id : int.tryParse('$id') ?? 0,
+                      child: Text(name),
+                    );
+                  }).toList(),
+                  onChanged: (v) => setSheet(() => selectedTeacherId = v),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await showDatePicker(
+                      context: ctx,
+                      initialDate: selectedDate ?? DateTime.now(),
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime.now().add(
+                          const Duration(days: 365)),
+                    );
+                    if (picked != null) {
+                      setSheet(() => selectedDate = picked);
+                    }
+                  },
+                  icon: const Icon(Icons.calendar_today_outlined, size: 18),
+                  label: Text(selectedDate == null
+                      ? 'Pick a date'
+                      : selectedDate!
+                          .toIso8601String()
+                          .substring(0, 10)),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: commentCtrl,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Comment',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved != true || !mounted) return;
+    setState(() => _editing = true);
+    final res = await staff.updateAssignment(
+      widget.assignmentId,
+      teacherId: selectedTeacherId,
+      date: selectedDate == null
+          ? null
+          : selectedDate!.toIso8601String().substring(0, 10),
+      comment: commentCtrl.text.trim(),
+    );
+    if (!mounted) return;
+    setState(() => _editing = false);
+    final ok = res['success'] == true;
+    _snack(res['message']?.toString(), ok,
+        ok ? 'Assignment updated' : 'Could not update assignment');
+    if (ok) _load();
+  }
+
+  Future<void> _deleteAssignment() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this assignment?'),
+        content: const Text(
+            'The assignment will be deleted. The tuition itself is not deleted.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _deleting = true);
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final res = await staff.deleteAssignment(widget.assignmentId);
+    if (!mounted) return;
+    setState(() => _deleting = false);
+    final success = res['success'] == true;
+    _snack(res['message']?.toString(), success,
+        success ? 'Assignment deleted' : 'Could not delete assignment');
+    if (success) Navigator.pop(context);
+  }
+
+  Future<void> _addComment() async {
+    final text = _commentCtrl.text.trim();
+    if (text.isEmpty) {
+      _snack('Write a comment first.', false);
+      return;
+    }
+    setState(() => _addingComment = true);
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final res =
+        await staff.addAssignmentComment(widget.assignmentId, text);
+    if (!mounted) return;
+    setState(() => _addingComment = false);
+    final ok = res['success'] == true;
+    if (ok) {
+      _commentCtrl.clear();
+      _load();
+    }
+    _snack(res['message']?.toString(), ok,
+        ok ? 'Comment added' : 'Could not add comment');
+  }
+
+  Future<void> _deleteComment(int commentId) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this comment?'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final res = await staff.deleteAssignmentComment(
+        widget.assignmentId, commentId);
+    if (!mounted) return;
+    final success = res['success'] == true;
+    _snack(res['message']?.toString(), success,
+        success ? 'Comment deleted' : 'Could not delete comment');
+    if (success) _load();
+  }
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -91,6 +362,8 @@ class _StaffAssignmentDetailScreenState
       final a = res['assignment'] ?? res['data'];
       setState(() {
         _assignment = a is Map ? Map<String, dynamic>.from(a) : {};
+        final rawComments = res['comments'] ?? _assignment?['comments'];
+        _comments = rawComments is List ? rawComments : [];
         _loading = false;
       });
     } else {
@@ -111,11 +384,9 @@ class _StaffAssignmentDetailScreenState
         ? Map<String, dynamic>.from(a['tuition'] as Map)
         : null;
     final status = (a['status'] ?? '').toString();
-    final comment = (a['comment'] ??
-            a['comments'] ??
-            a['remarks'] ??
-            a['cancel_comment'] ??
-            '')
+    // Single comment string only — 'comments' is the LIST below, so it
+    // must not be stringified here.
+    final comment = (a['comment'] ?? a['remarks'] ?? a['cancel_comment'] ?? '')
         .toString();
     final cancelPending = (a['cancellation_pending'] == true) ||
         status.toLowerCase().contains('cancellation pending') ||
@@ -192,6 +463,273 @@ class _StaffAssignmentDetailScreenState
                           ],
                         ),
                       ),
+                      // ── Edit / Delete (open assignments only) ──
+                      if (!_isClosed) ...[
+                        const SizedBox(height: AppTheme.gapMd),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed:
+                                    _editing ? null : _editAssignment,
+                                icon: const Icon(Icons.edit_outlined,
+                                    size: 18),
+                                label: const Text('Edit'),
+                                style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(0, 44)),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed:
+                                    _deleting ? null : _deleteAssignment,
+                                icon: const Icon(Icons.delete_outline,
+                                    size: 18),
+                                label: const Text('Delete'),
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 44),
+                                  foregroundColor: AppTheme.errorColor,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      // ── Call teacher / guardian (open assignments
+                      // only, M24): masked Issabel bridge — the numbers
+                      // are resolved server-side and shown masked here.
+                      if (!_isClosed) ...[
+                        const SizedBox(height: AppTheme.gapMd),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: _calling != null
+                                    ? null
+                                    : () => _callParty('teacher'),
+                                icon: const Icon(Icons.call_outlined,
+                                    size: 18),
+                                label: Text(_calling == 'teacher'
+                                    ? 'Calling…'
+                                    : 'Call Teacher'),
+                                style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(0, 44)),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: _calling != null
+                                    ? null
+                                    : () => _callParty('guardian'),
+                                icon: const Icon(Icons.call_outlined,
+                                    size: 18),
+                                label: Text(_calling == 'guardian'
+                                    ? 'Calling…'
+                                    : 'Call Guardian'),
+                                style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(0, 44)),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Teacher: ${maskPhone(teacher?['phone'] ?? teacher?['phone_number'])}'
+                          '  •  Guardian: ${maskPhone(tuition?['gurdian_number'] ?? tuition?['guardian_number'])}'
+                          ' — numbers are hidden, the call goes through Issabel.',
+                          style: const TextStyle(
+                              color: AppTheme.slate, fontSize: 12),
+                        ),
+                      ],
+                      // ── Recordings (M23): calls about this assignment,
+                      // with a signed recording URL when the PBX has one.
+                      const SizedBox(height: AppTheme.gapXl),
+                      const SectionHeader(
+                          eyebrow: 'Recordings', title: 'Call Recordings'),
+                      const SizedBox(height: AppTheme.gapMd),
+                      if (_recordingsLoading)
+                        const PremiumCard(
+                          child: Center(
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(vertical: 12),
+                              child: CircularProgressIndicator(),
+                            ),
+                          ),
+                        )
+                      else if (_recordingsError != null)
+                        PremiumCard(
+                          child: Text(_recordingsError!,
+                              style: const TextStyle(
+                                  color: AppTheme.slate, fontSize: 13)),
+                        )
+                      else if (_recordings.isEmpty)
+                        const PremiumCard(
+                          child: Text(
+                            'Kono recording nei. Call korle ekhane recording dekhabe.',
+                            style: TextStyle(
+                                color: AppTheme.slate, fontSize: 13),
+                          ),
+                        )
+                      else
+                        ..._recordings.map((r) {
+                          final rm = r as Map<String, dynamic>? ?? {};
+                          final who = (rm['caller_name'] ??
+                                  rm['teacher_name'] ??
+                                  rm['guardian_name'] ??
+                                  rm['gurdian_name'] ??
+                                  'Call')
+                              .toString();
+                          final when =
+                              (rm['call_time'] ?? rm['created_at'] ?? '')
+                                  .toString();
+                          final rec = (rm['recording_url'] ?? '').toString();
+                          final st = (rm['status'] ?? '').toString();
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: PremiumCard(
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(who,
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 14)),
+                                        if (when.isNotEmpty)
+                                          Text(
+                                            when.substring(
+                                                0,
+                                                when.length > 16
+                                                    ? 16
+                                                    : when.length),
+                                            style: const TextStyle(
+                                                color: AppTheme.slate,
+                                                fontSize: 12),
+                                          ),
+                                        if (st.isNotEmpty)
+                                          Text(st,
+                                              style: const TextStyle(
+                                                  color: AppTheme.slate,
+                                                  fontSize: 12)),
+                                      ],
+                                    ),
+                                  ),
+                                  OutlinedButton.icon(
+                                    onPressed: rec.isEmpty
+                                        ? null
+                                        : () => _openRecording(rec),
+                                    icon: const Icon(
+                                        Icons.play_circle_outline,
+                                        size: 18),
+                                    label: Text(rec.isEmpty
+                                        ? 'No recording'
+                                        : 'Play'),
+                                    style: OutlinedButton.styleFrom(
+                                        minimumSize:
+                                            const Size(0, 40)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                      // ── Comments thread ──
+                      const SizedBox(height: AppTheme.gapXl),
+                      const SectionHeader(
+                          eyebrow: 'Comments', title: 'Comments'),
+                      const SizedBox(height: AppTheme.gapMd),
+                      if (_comments.isEmpty)
+                        const PremiumCard(
+                          child: Text(
+                            'Kono comment nei. Niche likhe add korun.',
+                            style: TextStyle(
+                                color: AppTheme.slate, fontSize: 13),
+                          ),
+                        )
+                      else
+                        ..._comments.map((c) {
+                          final cm = c as Map<String, dynamic>? ?? {};
+                          final text = (cm['comment'] ?? '').toString();
+                          final by =
+                              (cm['staff_name'] ?? cm['name'] ?? '').toString();
+                          final when = (cm['created_at'] ?? '').toString();
+                          final cid = cm['id'];
+                          final commentId =
+                              cid is int ? cid : int.tryParse('$cid') ?? 0;
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: PremiumCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(text,
+                                      style: const TextStyle(fontSize: 14)),
+                                  if (by.isNotEmpty || when.isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            [
+                                              if (by.isNotEmpty) by,
+                                              if (when.isNotEmpty)
+                                                when.substring(
+                                                    0,
+                                                    when.length > 16
+                                                        ? 16
+                                                        : when.length),
+                                            ].join(' • '),
+                                            style: const TextStyle(
+                                                color: AppTheme.slate,
+                                                fontSize: 12),
+                                          ),
+                                        ),
+                                        // Delete only on the writer's own
+                                        // comments: the backend sends
+                                        // is_own per row (same rule it
+                                        // enforces on delete). Admins may
+                                        // delete any comment.
+                                        if (commentId != 0 &&
+                                            (cm['is_own'] == true ||
+                                                _isAdmin))
+                                          IconButton(
+                                            icon: const Icon(
+                                                Icons.delete_outline,
+                                                size: 18),
+                                            color: AppTheme.errorColor,
+                                            tooltip: 'Delete my comment',
+                                            onPressed: () =>
+                                                _deleteComment(commentId),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _commentCtrl,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          hintText: 'Add a comment…',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      LoadingButton(
+                        label: 'Add Comment',
+                        loading: _addingComment,
+                        onPressed: _addComment,
+                        icon: Icons.comment_outlined,
+                      ),
                       if (cancelPending) ...[
                         const SizedBox(height: AppTheme.gapMd),
                         Consumer<StaffProvider>(
@@ -255,6 +793,14 @@ class _StaffAssignmentDetailScreenState
                   ),
                 ),
     );
+  }
+
+  /// Admins may delete any assignment comment (the backend allows
+  /// manage_admin as well as the comment's author). Own comments are
+  /// marked by the backend's per-row `is_own` flag.
+  bool get _isAdmin {
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    return staff.isAdmin;
   }
 
   Widget _row(IconData icon, String label, dynamic value) {

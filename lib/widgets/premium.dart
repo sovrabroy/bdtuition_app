@@ -183,6 +183,7 @@ class PremiumCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final Color? color;
   final Gradient? gradient;
   final bool elevated;
@@ -195,6 +196,7 @@ class PremiumCard extends StatelessWidget {
     required this.child,
     this.padding = const EdgeInsets.all(AppTheme.gapLg),
     this.onTap,
+    this.onLongPress,
     this.color,
     this.gradient,
     this.elevated = false,
@@ -223,12 +225,13 @@ class PremiumCard extends StatelessWidget {
       child: child,
     );
 
-    if (onTap == null) return content;
+    if (onTap == null && onLongPress == null) return content;
     return Material(
       color: Colors.transparent,
       borderRadius: borderRadius,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         borderRadius: borderRadius,
         splashColor: AppTheme.forest.withOpacity(0.06),
         highlightColor: AppTheme.forest.withOpacity(0.03),

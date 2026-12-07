@@ -11,8 +11,13 @@ import 'staff_tuitions_screen.dart';
 import 'staff_profile_screen.dart';
 import 'staff_teachers_screen.dart';
 import 'staff_call_logs_screen.dart';
+import 'staff_my_calls_screen.dart';
+import 'staff_requests_screen.dart';
+import 'staff_notifications_screen.dart';
+import 'staff_transactions_screen.dart';
 import 'staff_demos_screen.dart';
 import 'staff_guardian_requests_screen.dart';
+import 'staff_assignment_cancellations_screen.dart';
 
 /// Staff panel home: ONE unified panel for BOTH staff websites —
 /// call.bdtuition.com (call leads, calling, call logs, demos) and
@@ -38,7 +43,9 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      Provider.of<StaffProvider>(context, listen: false).loadDashboard();
+      final staff = Provider.of<StaffProvider>(context, listen: false);
+      staff.loadDashboard();
+      staff.loadUnreadCount();
     });
   }
 
@@ -210,6 +217,29 @@ class _DashboardTab extends StatelessWidget {
                     'Your calls, with recordings when available', null,
                     screen: const StaffCallLogsScreen()),
                 const SizedBox(height: 10),
+                _quickAction(context, Icons.phone_in_talk_outlined, 'My Calls',
+                    'Your call stats + filtered call history with recordings',
+                    null,
+                    screen: const StaffMyCallsScreen()),
+                const SizedBox(height: 10),
+                _quickAction(context, Icons.inbox_outlined, 'Requests',
+                    'Tutor and guardian-number requests to approve or reject',
+                    null,
+                    screen: const StaffRequestsScreen()),
+                const SizedBox(height: 10),
+                _quickAction(
+                    context,
+                    Icons.notifications_outlined,
+                    'Notifications',
+                    staff.unreadCount > 0
+                        ? '${staff.unreadCount} unread notification(s)'
+                        : 'Staff notifications inbox',
+                    null,
+                    screen: const StaffNotificationsScreen(),
+                    badge: staff.unreadCount > 0
+                        ? '${staff.unreadCount}'
+                        : null),
+                const SizedBox(height: 10),
                 _quickAction(context, Icons.school_outlined, 'Demo Classes',
                     'Scheduled demos and OTP verification', null,
                     screen: const StaffDemosScreen()),
@@ -225,6 +255,14 @@ class _DashboardTab extends StatelessWidget {
                     'Manage Assignments',
                     'All assignments, with Cancellation Pending badges', 3),
                 const SizedBox(height: 10),
+                _quickAction(
+                    context,
+                    Icons.cancel_schedule_send_outlined,
+                    'Cancellation Requests',
+                    'Pending cancellations — approve / reject (admin only)',
+                    null,
+                    screen: const StaffAssignmentCancellationsScreen()),
+                const SizedBox(height: 10),
                 _quickAction(context, Icons.school_outlined,
                     'Manage Tuitions',
                     'Tuition list, details and approval', 4),
@@ -232,6 +270,11 @@ class _DashboardTab extends StatelessWidget {
                 _quickAction(context, Icons.people_outline, 'Teachers',
                     'Teachers you can assign to a tuition', null,
                     screen: const StaffTeachersScreen()),
+                const SizedBox(height: 10),
+                _quickAction(context, Icons.receipt_long_outlined,
+                    'Transactions',
+                    'All transactions, receipts and office costs', null,
+                    screen: const StaffTransactionsScreen()),
                 const SizedBox(height: 10),
                 _quickAction(
                     context,
@@ -258,9 +301,10 @@ class _DashboardTab extends StatelessWidget {
 
   /// A dashboard shortcut. [tabIndex] switches to a bottom-nav tab;
   /// [screen] instead pushes a full screen (Teachers, Call Logs, …).
+  /// [badge] shows a small count chip (e.g. unread notifications).
   Widget _quickAction(BuildContext context, IconData icon, String title,
       String subtitle, int? tabIndex,
-      {Widget? screen}) {
+      {Widget? screen, String? badge}) {
     return PremiumCard(
       onTap: () {
         if (screen != null) {
@@ -298,6 +342,22 @@ class _DashboardTab extends StatelessWidget {
           ),
           const Icon(Icons.arrow_forward_ios_rounded,
               size: 14, color: AppTheme.muted),
+          if (badge != null) ...[
+            const SizedBox(width: 8),
+            Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: AppTheme.errorColor,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(badge,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700)),
+            ),
+          ],
         ],
       ),
     );

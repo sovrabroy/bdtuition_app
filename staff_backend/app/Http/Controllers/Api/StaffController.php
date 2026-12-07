@@ -2184,6 +2184,9 @@ class StaffController extends Controller
 
         return response()->json([
             'success' => true,
+            // The app reads `tuition` (provider + detail screen); keep
+            // `my_tuition` too so both names work.
+            'tuition' => $item,
             'my_tuition' => $item,
             'notes' => $notes,
             'assignments' => $assignments,

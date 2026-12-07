@@ -42,8 +42,10 @@ php artisan config:clear
 php artisan route:clear
 php artisan cache:clear
 
-echo "== 6. Staff routes (expect 19: 18 old + GET /staff/check-ins) =="
+echo "== 6. Staff routes (expect 32: 19 old + 13 My Tuition) =="
 php artisan route:list | grep staff
-echo "== 6b. Teacher check-in route (expect POST /demo/{id}/check-in) =="
+echo "== 6b. My Tuition routes (expect 13) =="
+php artisan route:list | grep my-tuitions
+echo "== 6c. Teacher check-in route (expect POST /demo/{id}/check-in) =="
 php artisan route:list | grep -E "demo.*check-in|check-in"
 echo "== done =="

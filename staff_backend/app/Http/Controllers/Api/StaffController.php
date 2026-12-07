@@ -1741,6 +1741,1067 @@ class StaffController extends Controller
         return response()->json(['success' => true, 'teachers' => $rows]);
     }
 
+    // ---- My Tuition (Call staff) -----------------------------------------
+    //
+    // "My Tuition" = mohaqtzn_call.leads WHERE assigned_to = the
+    // logged-in CALL staff user's id (leads.assigned_to ->
+    // mohaqtzn_call.users.id). Verified live 8 Dec 2026 from
+    // call.bdtuition.com/staff/index.php, staff/lead_meta.php,
+    // staff/lead_approve.php and api/save_note.php — same tables and
+    // columns as the website, no parallel model:
+    //
+    // - Display fields prefer the t_* column when non-empty, else the
+    //   base column (t_medium/medium, t_subject/subject, ...).
+    // - Notes live in mohaqtzn_call.notes (append-only, last 5 shown).
+    // - Folders: staff_folders + staff_lead_folder (max 30 per staff).
+    // - Booked / Cancelled are NEVER set by staff by hand (422).
+    // - Guardian phone is masked in every response (maskPhone).
+    //
+    // STAFF IDENTITY: My Tuition is scoped by CALL staff id. A Manage
+    // agent/admin login is linked to a Call user by matching username
+    // (9 usernames exist in both tables, e.g. arko). A login with no
+    // matching Call user gets 403 on every my-tuition endpoint.
+    // Ownership: a lead whose assigned_to is not the resolved Call id
+    // is 404 (never 403 — do not leak existence).
+
+    /** All 10 Call-lead statuses (list filter). */
+    private array $myTuitionStatuses = [
+        'New', 'Called', 'Interested', 'Follow Up', 'Not Interested',
+        'Converted', 'Booked', 'Cancelled', 'Transferred',
+        'Available for Tutor',
+    ];
+
+    /** Statuses staff may set by hand (exact case, as the website). */
+    private array $myTuitionManualStatuses = [
+        'New', 'Called', 'Interested', 'Follow Up', 'Not Interested',
+        'Converted', 'Transferred',
+    ];
+
+    /** Web note colour palette (staff/lead_meta.php). */
+    private array $myTuitionNoteColors = [
+        '#ffffff', '#fff3a3', '#c8f7c5', '#cfe8ff',
+        '#ffd6e7', '#ffe0b2', '#e5e7eb',
+    ];
+
+    /** Call-DB query builder (config('staff.connection') or default). */
+    private function callDb()
+    {
+        $conn = config('staff.connection');
+        return $conn ? DB::connection($conn) : DB::connection(config('database.default'));
+    }
+
+    /** Call-DB schema builder (same connection as callDb()). */
+    private function callSchema()
+    {
+        $conn = config('staff.connection');
+        return $conn ? Schema::connection($conn) : Schema::connection(config('database.default'));
+    }
+
+    /**
+     * Resolve the CALL staff id for this login, or null when no Call
+     * staff account is linked. Source 'call' => the token user's own
+     * id; 'manage_agent' / 'manage_admin' => mohaqtzn_call.users
+     * looked up by username (config('staff.table'), live value
+     * 'users').
+     */
+    private function resolveCallStaffId(Request $request): ?int
+    {
+        $user = $request->user();
+        if (! $user) return null;
+        if ($this->staffSource($request) === 'call') {
+            return (int) $user->id;
+        }
+        $username = $user->username ?? null;
+        if (empty($username)) return null;
+        $table = config('staff.table', 'users');
+        try {
+            if (! $this->callSchema()->hasTable($table)) return null;
+            $row = $this->callDb()->table($table)->where('username', $username)->first();
+            return $row ? (int) $row->id : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /** 403 for a login with no linked Call staff account. */
+    private function noCallStaffResponse()
+    {
+        return response()->json([
+            'success' => false,
+            'message' => 'No Call staff account is linked to this login — My Tuition is for Call staff.',
+        ], 403);
+    }
+
+    /** First non-empty value wins (t_* display preference). */
+    private function prefer($preferred, $fallback)
+    {
+        return ($preferred !== null && $preferred !== '') ? $preferred : $fallback;
+    }
+
+    /**
+     * One owned My Tuition lead, or null (missing, or assigned to
+     * another staff member — both are 404, never 403).
+     */
+    private function myTuitionLead(int $id, int $callStaffId)
+    {
+        if (! $this->callSchema()->hasTable('leads')) return null;
+        try {
+            $cols = $this->callSchema()->getColumnListing('leads');
+            if (! in_array('assigned_to', $cols, true)) return null;
+            return $this->callDb()->table('leads')
+                ->where('id', $id)
+                ->where('assigned_to', $callStaffId)
+                ->first();
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /** Linked Manage tuition (mohaqtzn_wp37.tuitions, gurdian_serial = serial_no). */
+    private function linkedManageTuition($lead)
+    {
+        if (! $lead || empty($lead->serial_no)) return null;
+        if (! Schema::hasTable('tuitions')) return null;
+        if (! Schema::hasColumn('tuitions', 'gurdian_serial')) return null;
+        return DB::table('tuitions')->where('gurdian_serial', $lead->serial_no)->first();
+    }
+
+    /** True when any call_logs row exists for this lead. */
+    private function myTuitionHasCalled(int $leadId): bool
+    {
+        try {
+            return $this->callSchema()->hasTable('call_logs')
+                && $this->callDb()->table('call_logs')->where('lead_id', $leadId)->exists();
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * Last 5 web notes per lead id, newest first, with the writer's
+     * name (notes.staff_id -> Call users.name) as by_name.
+     * Returns [lead_id => [ {id, note, color, created_at, by_name} ]].
+     */
+    private function myTuitionNotesFor(array $leadIds): array
+    {
+        $out = [];
+        if (empty($leadIds)) return $out;
+        try {
+            if (! $this->callSchema()->hasTable('notes')) return $out;
+            $usersTable = config('staff.table', 'users');
+            $q = $this->callDb()->table('notes')->select('notes.*');
+            if ($this->callSchema()->hasTable($usersTable)) {
+                $q->addSelect($usersTable.'.name as by_name')
+                  ->leftJoin($usersTable, $usersTable.'.id', '=', 'notes.staff_id');
+            }
+            $rows = $q->whereIn('notes.lead_id', $leadIds)
+                ->orderByDesc('notes.id')->get();
+            foreach ($rows as $r) {
+                $lid = (int) $r->lead_id;
+                if (! isset($out[$lid])) $out[$lid] = [];
+                if (count($out[$lid]) >= 5) continue;
+                $out[$lid][] = [
+                    'id' => (int) $r->id,
+                    'note' => $r->note ?? null,
+                    'color' => $r->color ?? null,
+                    'created_at' => $r->created_at ?? null,
+                    'by_name' => $r->by_name ?? null,
+                ];
+            }
+        } catch (\Throwable $e) {
+            return $out;
+        }
+        return $out;
+    }
+
+    /** Folders of this staff member with their lead counts. */
+    private function myTuitionFolders(int $callStaffId): array
+    {
+        try {
+            if (! $this->callSchema()->hasTable('staff_folders')) return [];
+            $folders = $this->callDb()->table('staff_folders')
+                ->where('staff_id', $callStaffId)->orderBy('name')->get();
+            $counts = [];
+            if ($this->callSchema()->hasTable('staff_lead_folder')) {
+                $rows = $this->callDb()->table('staff_lead_folder')
+                    ->selectRaw('folder_id, COUNT(*) as cnt')
+                    ->where('staff_id', $callStaffId)
+                    ->groupBy('folder_id')->get();
+                foreach ($rows as $r) $counts[(int) $r->folder_id] = (int) $r->cnt;
+            }
+            return collect($folders)->map(fn ($f) => [
+                'id' => (int) $f->id,
+                'name' => $f->name,
+                'cnt' => $counts[(int) $f->id] ?? 0,
+            ])->all();
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /** [total_all, no_folder] for this staff member's My Tuition leads. */
+    private function myTuitionCounts(int $callStaffId): array
+    {
+        try {
+            $totalAll = (int) $this->callDb()->table('leads')
+                ->where('assigned_to', $callStaffId)->count();
+        } catch (\Throwable $e) {
+            return [0, 0];
+        }
+        $noFolder = $totalAll;
+        try {
+            if ($this->callSchema()->hasTable('staff_lead_folder')) {
+                $inFolder = (int) $this->callDb()->table('staff_lead_folder')
+                    ->where('staff_id', $callStaffId)
+                    ->distinct()->count('lead_id');
+                $noFolder = max(0, $totalAll - $inFolder);
+            }
+        } catch (\Throwable $e) {
+            $noFolder = $totalAll;
+        }
+        return [$totalAll, $noFolder];
+    }
+
+    /**
+     * One My Tuition list/detail row. Display fields prefer t_* when
+     * non-empty, else the base column; phone is masked.
+     */
+    private function formatMyTuition($lead, $folderId, array $notes, bool $hasCalled, bool $approved): array
+    {
+        return [
+            'id' => (int) $lead->id,
+            'serial_no' => $lead->serial_no ?? null,
+            'name' => $lead->name ?? null,
+            'guardian_name' => $lead->name ?? null,
+            'class' => $lead->class ?? null,
+            'area' => $lead->area ?? null,
+            'status' => $lead->status ?? null,
+            'cancel_status' => $lead->cancel_status ?? null,
+            'cancel_reason' => $lead->cancel_reason ?? null,
+            'created_at' => $lead->created_at ?? null,
+            'folder_id' => $folderId !== null ? (int) $folderId : null,
+            'medium' => $this->prefer($lead->t_medium ?? null, $lead->medium ?? null),
+            'subject' => $this->prefer($lead->t_subject ?? null, $lead->subject ?? null),
+            'days' => $this->prefer($lead->t_days ?? null, $lead->days ?? null),
+            'time' => $this->prefer($lead->t_time ?? null, $lead->time_slot ?? null),
+            'duration' => $this->prefer($lead->t_duration ?? null, $lead->duration ?? null),
+            'gender' => $this->prefer($lead->t_gender ?? null, $lead->gender ?? null),
+            'requirement' => $this->prefer($lead->t_requirement ?? null, $lead->requirement ?? null),
+            'salary' => $this->prefer($lead->t_salary ?? null, $lead->salary ?? null),
+            // Masked: staff never see the guardian's full number.
+            'phone' => $this->maskPhone($lead->phone ?? $lead->guardian_number ?? $lead->gurdian_number ?? null),
+            'has_called' => $hasCalled,
+            'approved' => $approved,
+            'notes' => $notes,
+        ];
+    }
+
+    /** Approved = linked tuition status Available OR lead status 'Available for Tutor'. */
+    private function myTuitionApproved($lead, $tuition): bool
+    {
+        if (($lead->status ?? '') === 'Available for Tutor') return true;
+        return $tuition !== null
+            && strtolower((string) ($tuition->status ?? '')) === 'available';
+    }
+
+    /** Insert one web note (mohaqtzn_call.notes), best-effort. */
+    private function insertWebNote(int $leadId, int $callStaffId, string $note, string $color): void
+    {
+        try {
+            if (! $this->callSchema()->hasTable('notes')) return;
+            $cols = $this->callSchema()->getColumnListing('notes');
+            $row = [];
+            if (in_array('lead_id', $cols, true)) $row['lead_id'] = $leadId;
+            if (in_array('staff_id', $cols, true)) $row['staff_id'] = $callStaffId;
+            if (in_array('note', $cols, true)) $row['note'] = $note;
+            if (in_array('color', $cols, true)) $row['color'] = $color;
+            if (in_array('created_at', $cols, true)) $row['created_at'] = now();
+            if (! empty($row)) $this->callDb()->table('notes')->insert($row);
+        } catch (\Throwable $e) {
+            // Notes are append-only history; a failed note must not
+            // roll back the status/cancel change it accompanied.
+        }
+    }
+
+    /** Update a Call lead, writing only columns that actually exist. */
+    private function updateCallLead(int $id, array $values): void
+    {
+        $cols = $this->callSchema()->getColumnListing('leads');
+        $row = [];
+        foreach ($values as $col => $value) {
+            if (in_array($col, $cols, true)) $row[$col] = $value;
+        }
+        if (! empty($row)) {
+            $this->callDb()->table('leads')->where('id', $id)->update($row);
+        }
+    }
+
+    /**
+     * GET /staff/my-tuitions — the logged-in Call staff member's own
+     * leads (assigned_to = resolved Call id), 24 per page, newest
+     * first. ?search= matches serial_no / name / class / area (never
+     * phone). ?status= exact (one of the 10 Call statuses).
+     * ?folder= all | 0 (no folder) | {folder id}.
+     */
+    public function myTuitions(Request $request)
+    {
+        $callStaffId = $this->resolveCallStaffId($request);
+        if ($callStaffId === null) return $this->noCallStaffResponse();
+        if (! $this->callSchema()->hasTable('leads')) {
+            return response()->json([
+                'success' => true, 'my_tuitions' => [], 'folders' => [],
+                'total' => 0, 'total_all' => 0, 'no_folder' => 0,
+                'page' => 1, 'total_pages' => 1,
+                'linked_call_staff' => true, 'call_staff_id' => $callStaffId,
+            ]);
+        }
+
+        $perPage = 24;
+        $page = max(1, (int) $request->input('page', 1));
+        $hasFolderTable = $this->callSchema()->hasTable('staff_lead_folder');
+
+        $q = $this->callDb()->table('leads');
+        if ($hasFolderTable) {
+            $q->leftJoin('staff_lead_folder', function ($j) use ($callStaffId) {
+                $j->on('staff_lead_folder.lead_id', '=', 'leads.id')
+                  ->where('staff_lead_folder.staff_id', '=', $callStaffId);
+            })->select('leads.*', 'staff_lead_folder.folder_id as folder_id');
+        } else {
+            $q->select('leads.*');
+        }
+        $q->where('leads.assigned_to', $callStaffId);
+
+        if ($request->filled('search')) {
+            $s = '%'.$request->search.'%';
+            $q->where(function ($w) use ($s) {
+                $w->where('leads.serial_no', 'like', $s)
+                  ->orWhere('leads.name', 'like', $s)
+                  ->orWhere('leads.class', 'like', $s)
+                  ->orWhere('leads.area', 'like', $s);
+            });
+        }
+        if ($request->filled('status')
+            && in_array($request->status, $this->myTuitionStatuses, true)) {
+            $q->where('leads.status', $request->status);
+        }
+        $folder = $request->input('folder', 'all');
+        if ($hasFolderTable && $folder !== null && (string) $folder !== 'all') {
+            if ((string) $folder === '0') {
+                $q->whereNull('staff_lead_folder.folder_id');
+            } elseif (ctype_digit((string) $folder)) {
+                $q->where('staff_lead_folder.folder_id', (int) $folder);
+            }
+        }
+
+        $total = (clone $q)->count();
+        $totalPages = max(1, (int) ceil($total / $perPage));
+        $page = min($page, $totalPages);
+        $rows = $q->orderByDesc('leads.id')
+            ->offset(($page - 1) * $perPage)->limit($perPage)->get();
+
+        $ids = $rows->pluck('id')->all();
+        $notesMap = $this->myTuitionNotesFor($ids);
+        $serials = $rows->pluck('serial_no')->filter()->unique()->all();
+        $tuitions = collect();
+        if (! empty($serials) && Schema::hasTable('tuitions')
+            && Schema::hasColumn('tuitions', 'gurdian_serial')) {
+            $tuitions = DB::table('tuitions')->whereIn('gurdian_serial', $serials)
+                ->get()->keyBy('gurdian_serial');
+        }
+        $calledIds = [];
+        if (! empty($ids) && $this->callSchema()->hasTable('call_logs')) {
+            $calledIds = $this->callDb()->table('call_logs')
+                ->whereIn('lead_id', $ids)->distinct()->pluck('lead_id')
+                ->map(fn ($v) => (int) $v)->all();
+        }
+        $items = $rows->map(function ($lead) use ($notesMap, $tuitions, $calledIds) {
+            $tuition = ! empty($lead->serial_no) ? $tuitions->get($lead->serial_no) : null;
+            return $this->formatMyTuition(
+                $lead,
+                $lead->folder_id ?? null,
+                $notesMap[(int) $lead->id] ?? [],
+                in_array((int) $lead->id, $calledIds, true),
+                $this->myTuitionApproved($lead, $tuition)
+            );
+        })->all();
+
+        [$totalAll, $noFolder] = $this->myTuitionCounts($callStaffId);
+
+        return response()->json([
+            'success' => true,
+            'my_tuitions' => $items,
+            'folders' => $this->myTuitionFolders($callStaffId),
+            'total' => $total,
+            'total_all' => $totalAll,
+            'no_folder' => $noFolder,
+            'page' => $page,
+            'total_pages' => $totalPages,
+            'linked_call_staff' => true,
+            'call_staff_id' => $callStaffId,
+        ]);
+    }
+
+    /**
+     * GET /staff/my-tuitions/{id} — one owned lead: same fields as
+     * the list, plus manage_tuition_id / manage_status, last 5 web
+     * notes, and the linked tuition's last 5 assignments (masked).
+     */
+    public function myTuitionDetail(Request $request, int $id)
+    {
+        $callStaffId = $this->resolveCallStaffId($request);
+        if ($callStaffId === null) return $this->noCallStaffResponse();
+        $lead = $this->myTuitionLead($id, $callStaffId);
+        if (! $lead) {
+            return response()->json([
+                'success' => false, 'message' => 'My tuition not found.',
+            ], 404);
+        }
+        $folderId = null;
+        if ($this->callSchema()->hasTable('staff_lead_folder')) {
+            $folderId = $this->callDb()->table('staff_lead_folder')
+                ->where('lead_id', $id)->where('staff_id', $callStaffId)
+                ->value('folder_id');
+        }
+        $notesMap = $this->myTuitionNotesFor([$id]);
+        $notes = $notesMap[$id] ?? [];
+        $tuition = $this->linkedManageTuition($lead);
+        $item = $this->formatMyTuition(
+            $lead, $folderId, $notes,
+            $this->myTuitionHasCalled($id),
+            $this->myTuitionApproved($lead, $tuition)
+        );
+        $item['manage_tuition_id'] = $tuition ? (int) $tuition->id : null;
+        $item['manage_status'] = $tuition ? ($tuition->status ?? null) : null;
+
+        $assignments = [];
+        if ($tuition && Schema::hasTable('assignments')) {
+            $rows = DB::table('assignments')->where('tuition_id', $tuition->id)
+                ->orderByDesc('id')->limit(5)->get();
+            $assignments = $rows
+                ->map(fn ($a) => (object) $this->maskPhoneFields((array) $a))
+                ->all();
+        }
+
+        return response()->json([
+            'success' => true,
+            'my_tuition' => $item,
+            'notes' => $notes,
+            'assignments' => $assignments,
+        ]);
+    }
+
+    /**
+     * POST /staff/my-tuitions/{id}/call — masked click-to-call for an
+     * owned My Tuition lead. Same PBX bridge as callCallLead()
+     * (guardian number from leads.phone, server-side only) and the
+     * same Call-DB call_logs audit row — but staff_id is the RESOLVED
+     * Call id (a Manage login's own id lives in a different table and
+     * must never be written here).
+     */
+    public function myTuitionCall(Request $request, int $id)
+    {
+        $callStaffId = $this->resolveCallStaffId($request);
+        if ($callStaffId === null) return $this->noCallStaffResponse();
+        $lead = $this->myTuitionLead($id, $callStaffId);
+        if (! $lead) {
+            return response()->json([
+                'success' => false, 'message' => 'My tuition not found.',
+            ], 404);
+        }
+        $guardianNumber = $lead->phone
+            ?? $lead->guardian_number
+            ?? $lead->gurdian_number
+            ?? null;
+        if (empty($guardianNumber)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This lead has no guardian number to call.',
+            ], 422);
+        }
+
+        $result = $this->placePbxCall($request, (string) $guardianNumber);
+        if (! $result['ok']) {
+            return response()->json([
+                'success' => false, 'message' => $result['message'],
+            ], $result['http']);
+        }
+
+        $logId = null;
+        try {
+            if ($this->callSchema()->hasTable('call_logs')) {
+                $cols = $this->callSchema()->getColumnListing('call_logs');
+                $row = [];
+                if (in_array('staff_id', $cols, true)) $row['staff_id'] = $callStaffId;
+                if (in_array('lead_id', $cols, true)) $row['lead_id'] = $id;
+                // Real number stored server-side only (the PBX
+                // recording lookup needs it); masked on every read.
+                if (in_array('phone', $cols, true)) $row['phone'] = (string) $guardianNumber;
+                if (in_array('call_time', $cols, true)) $row['call_time'] = now();
+                if (in_array('status', $cols, true)) $row['status'] = 'placed';
+                if (! empty($row)) {
+                    $logId = (int) $this->callDb()->table('call_logs')->insertGetId($row);
+                }
+            }
+        } catch (\Throwable $e) {
+            $logId = null;
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $result['message'],
+            'log_id' => $logId,
+        ]);
+    }
+
+    /**
+     * POST /staff/my-tuitions/{id}/status {status, note?} — staff may
+     * set only the 7 hand-settable Call statuses (exact case, as the
+     * website's Status modal). Booked / Cancelled are refused with
+     * the standard message (save_note.php line 27). An optional note
+     * (max 1000) goes to mohaqtzn_call.notes with colour #fff3cd.
+     * Status Converted triggers the Manage auto-import below.
+     */
+    public function myTuitionStatus(Request $request, int $id)
+    {
+        $validator = Validator::make($request->all(), [
+            'status' => 'required|string|max:50',
+            'note' => 'nullable|string|max:1000',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false, 'message' => $validator->errors()->first(),
+            ], 422);
+        }
+        $callStaffId = $this->resolveCallStaffId($request);
+        if ($callStaffId === null) return $this->noCallStaffResponse();
+        $lead = $this->myTuitionLead($id, $callStaffId);
+        if (! $lead) {
+            return response()->json([
+                'success' => false, 'message' => 'My tuition not found.',
+            ], 404);
+        }
+
+        $status = trim((string) $request->status);
+        if (in_array(strtolower($status), ['booked', 'cancelled'], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Booked is set automatically when a teacher is '
+                    . 'assigned; Cancelled only on admin approval. '
+                    . 'Staff cannot set this status by hand.',
+            ], 422);
+        }
+        if (! in_array($status, $this->myTuitionManualStatuses, true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Status must be one of: '
+                    . implode(', ', $this->myTuitionManualStatuses) . '.',
+            ], 422);
+        }
+
+        $this->updateCallLead($id, ['status' => $status]);
+        if ($request->filled('note')) {
+            // Website status notes use #fff3cd (save_note.php).
+            $this->insertWebNote($id, $callStaffId, (string) $request->note, '#fff3cd');
+        }
+        if ($status === 'Converted') {
+            $this->importConvertedLeadToManage($lead);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Lead status updated to '.$status.'.',
+        ]);
+    }
+
+    /**
+     * Manage auto-import for a Converted lead — replicates the website
+     * auto-import (POST /api/leads/import): a direct insert into
+     * mohaqtzn_wp37.tuitions ONLY when no row with
+     * gurdian_serial = serial_no exists yet. Only columns that
+     * actually exist are set (defensive existingColumns rule).
+     */
+    private function importConvertedLeadToManage($lead): void
+    {
+        if (! $lead || empty($lead->serial_no)) return;
+        if (! Schema::hasTable('tuitions')) return;
+        if (! Schema::hasColumn('tuitions', 'gurdian_serial')) return;
+        if (DB::table('tuitions')->where('gurdian_serial', $lead->serial_no)->exists()) {
+            return;
+        }
+        $cols = Schema::getColumnListing('tuitions');
+        $wanted = [
+            'gurdian_serial' => $lead->serial_no,
+            'gurdian_name' => $lead->name ?? null,
+            'gurdian_number' => $lead->phone ?? null,
+            'class' => $lead->class ?? null,
+            'medium' => $this->prefer($lead->t_medium ?? null, $lead->medium ?? null),
+            'prefered_subjects' => $this->prefer($lead->t_subject ?? null, $lead->subject ?? null),
+            'area' => $lead->area ?? null,
+            'salary' => $lead->salary ?? null,
+            'day_per_week' => $this->prefer($lead->t_days ?? null, $lead->days ?? null),
+            'prefered_time' => $this->prefer($lead->t_time ?? null, $lead->time_slot ?? null),
+            'prefered_duration' => $this->prefer($lead->t_duration ?? null, $lead->duration ?? null),
+            'prefered_gender' => $this->prefer($lead->t_gender ?? null, $lead->gender ?? null),
+            'tutor_requirement' => $this->prefer($lead->t_requirement ?? null, $lead->requirement ?? null),
+            'status' => 'Unapproved',
+            'status_changed_by' => 'Call Panel',
+            'status_changed_at' => now(),
+        ];
+        $row = [];
+        foreach ($wanted as $col => $value) {
+            if (in_array($col, $cols, true) && $value !== null && $value !== '') {
+                $row[$col] = $value;
+            }
+        }
+        if (in_array('created_at', $cols, true)) $row['created_at'] = now();
+        if (in_array('updated_at', $cols, true)) $row['updated_at'] = now();
+        if (! empty($row)) {
+            DB::table('tuitions')->insert($row);
+        }
+    }
+
+    /**
+     * POST /staff/my-tuitions/{id}/approve — staff approve, exactly
+     * as staff/lead_approve.php: refuse when the lead is sold or
+     * belongs to another staff member; REQUIRE a logged call first
+     * (approve is only offered after a call). The linked Manage
+     * tuition goes Unapproved/Rejected -> Available (with
+     * status_changed_by/at); the lead gets manage_hold=0 and status
+     * 'Available for Tutor'. assigned_to is NOT cleared.
+     */
+    public function myTuitionApprove(Request $request, int $id)
+    {
+        $callStaffId = $this->resolveCallStaffId($request);
+        if ($callStaffId === null) return $this->noCallStaffResponse();
+        $lead = $this->myTuitionLead($id, $callStaffId);
+        if (! $lead) {
+            return response()->json([
+                'success' => false, 'message' => 'My tuition not found.',
+            ], 404);
+        }
+        if ((int) ($lead->is_sold ?? 0) === 1) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This tuition is already sold.',
+            ], 422);
+        }
+        if ((int) ($lead->assigned_to ?? -1) !== $callStaffId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This tuition is assigned to someone else.',
+            ], 422);
+        }
+        if (! $this->myTuitionHasCalled($id)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Call the guardian first — approve is only offered after a call.',
+            ], 422);
+        }
+
+        $tuition = $this->linkedManageTuition($lead);
+        if ($tuition
+            && in_array(strtolower((string) ($tuition->status ?? '')), ['unapproved', 'rejected'], true)) {
+            $upd = ['status' => 'Available'];
+            if (Schema::hasColumn('tuitions', 'status_changed_by')) {
+                $upd['status_changed_by'] = 'Call Panel';
+            }
+            if (Schema::hasColumn('tuitions', 'status_changed_at')) {
+                $upd['status_changed_at'] = now();
+            }
+            if (Schema::hasColumn('tuitions', 'updated_at')) {
+                $upd['updated_at'] = now();
+            }
+            DB::table('tuitions')->where('id', $tuition->id)->update($upd);
+        }
+        $this->updateCallLead($id, ['manage_hold' => 0, 'status' => 'Available for Tutor']);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Tuition approved — now Available for Tutor.',
+        ]);
+    }
+
+    /**
+     * POST /staff/my-tuitions/{id}/assign-teacher {teacher_id} —
+     * assign a teacher to the linked Manage tuition (which must exist
+     * and be Available, or the lead already 'Available for Tutor').
+     * Reuses insertAssignment() (booked_by NOT NULL) and sets the
+     * tuition status to 'booked'. The Call lead's status is NOT set
+     * here — the 1-minute Manage sync sets the Call lead Booked.
+     */
+    public function myTuitionAssignTeacher(Request $request, int $id)
+    {
+        $validator = Validator::make($request->all(), [
+            'teacher_id' => 'required|integer',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false, 'message' => $validator->errors()->first(),
+            ], 422);
+        }
+        $callStaffId = $this->resolveCallStaffId($request);
+        if ($callStaffId === null) return $this->noCallStaffResponse();
+        $lead = $this->myTuitionLead($id, $callStaffId);
+        if (! $lead) {
+            return response()->json([
+                'success' => false, 'message' => 'My tuition not found.',
+            ], 404);
+        }
+        $tuition = $this->linkedManageTuition($lead);
+        if (! $tuition) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Approve the tuition first — no Manage tuition exists yet.',
+            ], 422);
+        }
+        $tuitionAvailable = strtolower((string) ($tuition->status ?? '')) === 'available';
+        $leadAvailable = ($lead->status ?? '') === 'Available for Tutor';
+        if (! $tuitionAvailable && ! $leadAvailable) {
+            return response()->json([
+                'success' => false, 'message' => 'Approve the tuition first.',
+            ], 422);
+        }
+        if (Schema::hasTable('teachers')
+            && ! DB::table('teachers')->where('id', $request->teacher_id)->exists()) {
+            return response()->json([
+                'success' => false, 'message' => 'Teacher not found.',
+            ], 404);
+        }
+
+        $assignmentId = $this->insertAssignment(
+            (int) $tuition->id,
+            (int) $request->teacher_id,
+            $this->staffDisplayName($request)
+        );
+        $upd = ['status' => 'booked'];
+        if (Schema::hasColumn('tuitions', 'updated_at')) {
+            $upd['updated_at'] = now();
+        }
+        DB::table('tuitions')->where('id', $tuition->id)->update($upd);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Teacher assigned — the lead will show as Booked once the Manage sync runs (about 1 minute).',
+            'assignment_id' => $assignmentId,
+        ]);
+    }
+
+    /**
+     * POST /staff/my-tuitions/{id}/note {note, color?} — append one
+     * web note to mohaqtzn_call.notes (staff_id = resolved Call id).
+     * Colour must be in the 7-colour palette, else '#ffffff'.
+     */
+    public function myTuitionNote(Request $request, int $id)
+    {
+        $validator = Validator::make($request->all(), [
+            'note' => 'required|string|max:1000',
+            'color' => 'nullable|string|max:7',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false, 'message' => $validator->errors()->first(),
+            ], 422);
+        }
+        $callStaffId = $this->resolveCallStaffId($request);
+        if ($callStaffId === null) return $this->noCallStaffResponse();
+        $lead = $this->myTuitionLead($id, $callStaffId);
+        if (! $lead) {
+            return response()->json([
+                'success' => false, 'message' => 'My tuition not found.',
+            ], 404);
+        }
+        $color = in_array($request->color, $this->myTuitionNoteColors, true)
+            ? (string) $request->color
+            : '#ffffff';
+        $this->insertWebNote($id, $callStaffId, (string) $request->note, $color);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Note saved.',
+        ]);
+    }
+
+    /**
+     * POST /staff/my-tuitions/{id}/cancel-request {reason} — exactly
+     * as the website: reason required (max 500); refused when a
+     * cancel is already pending or the lead is already Cancelled.
+     * Sets cancel_status='pending', cancel_reason, cancel_requested_by
+     * (staff id), cancel_requested_at=NOW(), cancel_pushed=0, plus
+     * the pink note "Cancel request: <reason>" (#ffd6e7).
+     */
+    public function myTuitionCancelRequest(Request $request, int $id)
+    {
+        $validator = Validator::make($request->all(), [
+            'reason' => 'required|string|max:500',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false, 'message' => $validator->errors()->first(),
+            ], 422);
+        }
+        $callStaffId = $this->resolveCallStaffId($request);
+        if ($callStaffId === null) return $this->noCallStaffResponse();
+        $lead = $this->myTuitionLead($id, $callStaffId);
+        if (! $lead) {
+            return response()->json([
+                'success' => false, 'message' => 'My tuition not found.',
+            ], 404);
+        }
+        if (($lead->cancel_status ?? '') === 'pending'
+            || ($lead->status ?? '') === 'Cancelled') {
+            return response()->json([
+                'success' => false,
+                'message' => 'A cancel request is already pending, or this lead is already Cancelled.',
+            ], 422);
+        }
+
+        $reason = trim((string) $request->reason);
+        $this->updateCallLead($id, [
+            'cancel_status' => 'pending',
+            'cancel_reason' => $reason,
+            'cancel_requested_by' => $callStaffId,
+            'cancel_requested_at' => now(),
+            'cancel_pushed' => 0,
+        ]);
+        $this->insertWebNote($id, $callStaffId, 'Cancel request: '.$reason, '#ffd6e7');
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Cancel request sent to the admin.',
+        ]);
+    }
+
+    /**
+     * PUT /staff/my-tuitions/{id} — edit lead fields. The website
+     * edit writes BOTH the t_* column and the base column for each
+     * field given, and this does the same (only for columns that
+     * exist). class/area have no t_* column; time maps to
+     * t_time/time_slot.
+     */
+    public function myTuitionUpdate(Request $request, int $id)
+    {
+        $validator = Validator::make($request->all(), [
+            'class' => 'nullable|string|max:100',
+            'medium' => 'nullable|string|max:100',
+            'subject' => 'nullable|string|max:500',
+            'days' => 'nullable|string|max:100',
+            'time' => 'nullable|string|max:100',
+            'duration' => 'nullable|string|max:100',
+            'gender' => 'nullable|string|max:50',
+            'requirement' => 'nullable|string|max:1000',
+            'salary' => 'nullable|string|max:50',
+            'area' => 'nullable|string|max:255',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false, 'message' => $validator->errors()->first(),
+            ], 422);
+        }
+        $callStaffId = $this->resolveCallStaffId($request);
+        if ($callStaffId === null) return $this->noCallStaffResponse();
+        $lead = $this->myTuitionLead($id, $callStaffId);
+        if (! $lead) {
+            return response()->json([
+                'success' => false, 'message' => 'My tuition not found.',
+            ], 404);
+        }
+
+        $map = [
+            'class' => ['class'],
+            'medium' => ['t_medium', 'medium'],
+            'subject' => ['t_subject', 'subject'],
+            'days' => ['t_days', 'days'],
+            'time' => ['t_time', 'time_slot'],
+            'duration' => ['t_duration', 'duration'],
+            'gender' => ['t_gender', 'gender'],
+            'requirement' => ['t_requirement', 'requirement'],
+            'salary' => ['t_salary', 'salary'],
+            'area' => ['area'],
+        ];
+        $values = [];
+        foreach ($map as $input => $cols) {
+            if (! $request->exists($input)) continue;
+            $value = $request->input($input);
+            if ($value === null) continue;
+            foreach ($cols as $col) {
+                $values[$col] = $value;
+            }
+        }
+        if (empty($values)) {
+            return response()->json([
+                'success' => false, 'message' => 'Nothing to update.',
+            ], 422);
+        }
+        $this->updateCallLead($id, $values);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Tuition updated.',
+        ]);
+    }
+
+    /**
+     * GET /staff/my-tuitions/folders — this staff member's folders
+     * with lead counts, plus total_all / no_folder.
+     */
+    public function myTuitionFoldersList(Request $request)
+    {
+        $callStaffId = $this->resolveCallStaffId($request);
+        if ($callStaffId === null) return $this->noCallStaffResponse();
+        [$totalAll, $noFolder] = $this->myTuitionCounts($callStaffId);
+
+        return response()->json([
+            'success' => true,
+            'folders' => $this->myTuitionFolders($callStaffId),
+            'total_all' => $totalAll,
+            'no_folder' => $noFolder,
+        ]);
+    }
+
+    /**
+     * POST /staff/my-tuitions/folders {name} — create a folder (max
+     * 30 per staff, name max 60). INSERT IGNORE, like the website.
+     */
+    public function myTuitionFolderCreate(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'name' => 'required|string|max:60',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false, 'message' => $validator->errors()->first(),
+            ], 422);
+        }
+        $callStaffId = $this->resolveCallStaffId($request);
+        if ($callStaffId === null) return $this->noCallStaffResponse();
+        if (! $this->callSchema()->hasTable('staff_folders')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Folders are not set up on this server yet.',
+            ], 503);
+        }
+        $count = (int) $this->callDb()->table('staff_folders')
+            ->where('staff_id', $callStaffId)->count();
+        if ($count >= 30) {
+            return response()->json([
+                'success' => false,
+                'message' => 'You can have at most 30 folders.',
+            ], 422);
+        }
+
+        $name = trim((string) $request->name);
+        $cols = $this->callSchema()->getColumnListing('staff_folders');
+        $row = [];
+        if (in_array('staff_id', $cols, true)) $row['staff_id'] = $callStaffId;
+        if (in_array('name', $cols, true)) $row['name'] = $name;
+        if (in_array('created_at', $cols, true)) $row['created_at'] = now();
+        $this->callDb()->table('staff_folders')->insertOrIgnore($row);
+        $folder = $this->callDb()->table('staff_folders')
+            ->where('staff_id', $callStaffId)->where('name', $name)
+            ->orderByDesc('id')->first();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Folder created.',
+            'folder' => $folder
+                ? ['id' => (int) $folder->id, 'name' => $folder->name, 'cnt' => 0]
+                : null,
+        ]);
+    }
+
+    /**
+     * DELETE /staff/my-tuitions/folders/{id} — delete the folder's
+     * lead links first, then the folder row (staff-scoped).
+     */
+    public function myTuitionFolderDelete(Request $request, int $id)
+    {
+        $callStaffId = $this->resolveCallStaffId($request);
+        if ($callStaffId === null) return $this->noCallStaffResponse();
+        if (! $this->callSchema()->hasTable('staff_folders')) {
+            return response()->json([
+                'success' => false, 'message' => 'Folder not found.',
+            ], 404);
+        }
+        $folder = $this->callDb()->table('staff_folders')
+            ->where('id', $id)->where('staff_id', $callStaffId)->first();
+        if (! $folder) {
+            return response()->json([
+                'success' => false, 'message' => 'Folder not found.',
+            ], 404);
+        }
+        if ($this->callSchema()->hasTable('staff_lead_folder')) {
+            $this->callDb()->table('staff_lead_folder')
+                ->where('folder_id', $id)->where('staff_id', $callStaffId)->delete();
+        }
+        $this->callDb()->table('staff_folders')
+            ->where('id', $id)->where('staff_id', $callStaffId)->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Folder deleted.',
+        ]);
+    }
+
+    /**
+     * POST /staff/my-tuitions/{id}/move {folder_id} — folder_id 0
+     * removes the lead from any folder (deletes the staff_lead_folder
+     * row); otherwise the folder must belong to this staff (404) and
+     * the row is INSERT ... ON DUPLICATE KEY UPDATE, as the website.
+     */
+    public function myTuitionMove(Request $request, int $id)
+    {
+        $validator = Validator::make($request->all(), [
+            'folder_id' => 'required|integer',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false, 'message' => $validator->errors()->first(),
+            ], 422);
+        }
+        $callStaffId = $this->resolveCallStaffId($request);
+        if ($callStaffId === null) return $this->noCallStaffResponse();
+        $lead = $this->myTuitionLead($id, $callStaffId);
+        if (! $lead) {
+            return response()->json([
+                'success' => false, 'message' => 'My tuition not found.',
+            ], 404);
+        }
+        if (! $this->callSchema()->hasTable('staff_lead_folder')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Folders are not set up on this server yet.',
+            ], 503);
+        }
+
+        $folderId = (int) $request->folder_id;
+        if ($folderId === 0) {
+            $this->callDb()->table('staff_lead_folder')
+                ->where('lead_id', $id)->where('staff_id', $callStaffId)->delete();
+            return response()->json([
+                'success' => true,
+                'message' => 'Removed from folder.',
+            ]);
+        }
+        $folderExists = $this->callSchema()->hasTable('staff_folders')
+            && $this->callDb()->table('staff_folders')
+                ->where('id', $folderId)->where('staff_id', $callStaffId)->exists();
+        if (! $folderExists) {
+            return response()->json([
+                'success' => false, 'message' => 'Folder not found.',
+            ], 404);
+        }
+        $this->callDb()->statement(
+            'INSERT INTO staff_lead_folder (lead_id, staff_id, folder_id) VALUES (?, ?, ?) '
+            . 'ON DUPLICATE KEY UPDATE folder_id = VALUES(folder_id)',
+            [$id, $callStaffId, $folderId]
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Moved to folder.',
+        ]);
+    }
+
     // ---- helpers ----------------------------------------------------------
 
     /**

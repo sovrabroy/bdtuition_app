@@ -43,6 +43,24 @@ Route::middleware('auth:sanctum')->group(function () {
     // Manage tuitions above — plus masked calling for them.
     Route::get('/staff/call-leads',       [\App\Http\Controllers\Api\StaffController::class, 'callLeads']);
     Route::post('/staff/call-leads/{id}/call', [\App\Http\Controllers\Api\StaffController::class, 'callCallLead']);
+    // My Tuition — the logged-in CALL staff member's own leads
+    // (leads.assigned_to = Call staff id; Manage logins are linked by
+    // matching username). GET /staff/my-tuitions/folders MUST come
+    // before GET /staff/my-tuitions/{id}, or 'folders' would be
+    // captured as {id}.
+    Route::get('/staff/my-tuitions', [\App\Http\Controllers\Api\StaffController::class, 'myTuitions']);
+    Route::get('/staff/my-tuitions/folders', [\App\Http\Controllers\Api\StaffController::class, 'myTuitionFoldersList']);
+    Route::post('/staff/my-tuitions/folders', [\App\Http\Controllers\Api\StaffController::class, 'myTuitionFolderCreate']);
+    Route::delete('/staff/my-tuitions/folders/{id}', [\App\Http\Controllers\Api\StaffController::class, 'myTuitionFolderDelete']);
+    Route::get('/staff/my-tuitions/{id}', [\App\Http\Controllers\Api\StaffController::class, 'myTuitionDetail']);
+    Route::put('/staff/my-tuitions/{id}', [\App\Http\Controllers\Api\StaffController::class, 'myTuitionUpdate']);
+    Route::post('/staff/my-tuitions/{id}/call', [\App\Http\Controllers\Api\StaffController::class, 'myTuitionCall']);
+    Route::post('/staff/my-tuitions/{id}/status', [\App\Http\Controllers\Api\StaffController::class, 'myTuitionStatus']);
+    Route::post('/staff/my-tuitions/{id}/approve', [\App\Http\Controllers\Api\StaffController::class, 'myTuitionApprove']);
+    Route::post('/staff/my-tuitions/{id}/assign-teacher', [\App\Http\Controllers\Api\StaffController::class, 'myTuitionAssignTeacher']);
+    Route::post('/staff/my-tuitions/{id}/note', [\App\Http\Controllers\Api\StaffController::class, 'myTuitionNote']);
+    Route::post('/staff/my-tuitions/{id}/cancel-request', [\App\Http\Controllers\Api\StaffController::class, 'myTuitionCancelRequest']);
+    Route::post('/staff/my-tuitions/{id}/move', [\App\Http\Controllers\Api\StaffController::class, 'myTuitionMove']);
     // Manage side: assignments (creating one auto-sets the lead Booked).
     Route::get('/staff/assignments', [\App\Http\Controllers\Api\StaffController::class, 'assignments']);
     Route::post('/staff/assignments', [\App\Http\Controllers\Api\StaffController::class, 'createAssignment']);

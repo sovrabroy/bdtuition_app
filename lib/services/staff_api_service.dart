@@ -167,7 +167,115 @@ class StaffApiService {
   Future<Response> getAssignmentDetail(int id) =>
       _dio.get(ApiConfig.staffAssignmentDetail(id));
 
-  Future<Response> getAssignments() => _dio.get(ApiConfig.staffAssignments);
+  Future<Response> getAssignments({String? view}) {
+    return _dio.get(ApiConfig.staffAssignments, queryParameters: {
+      if (view != null && view.isNotEmpty) 'view': view,
+    });
+  }
+
+  /// Edit an assignment (teacher / date / comment). Staff never set
+  /// Booked/Cancelled here — the backend refuses those statuses.
+  Future<Response> updateAssignment(int id,
+      {int? teacherId, String? date, String? comment}) {
+    return _dio.put(ApiConfig.staffAssignmentDetail(id), data: {
+      if (teacherId != null) 'teacher_id': teacherId,
+      if (date != null && date.isNotEmpty) 'date': date,
+      if (comment != null) 'comment': comment,
+    });
+  }
+
+  Future<Response> deleteAssignment(int id) =>
+      _dio.delete(ApiConfig.staffAssignmentDetail(id));
+
+  /// Assignment comments (detail returns them under 'comments').
+  Future<Response> addAssignmentComment(int id, String comment) {
+    return _dio.post(ApiConfig.staffAssignmentComments(id), data: {
+      'comment': comment,
+    });
+  }
+
+  Future<Response> deleteAssignmentComment(int id, int commentId) =>
+      _dio.delete(ApiConfig.staffAssignmentCommentDetail(id, commentId));
+
+  /// My Calls stats: {success, stats:{total, today, today_ok,
+  /// today_failed, people, people_today}} (+ ok/failed all-time).
+  Future<Response> getMyCallsStats() =>
+      _dio.get(ApiConfig.staffMyCallsStats);
+
+  // ==================== TEACHERS ====================
+
+  Future<Response> getTeacherDetail(int id) =>
+      _dio.get(ApiConfig.staffTeacherDetail(id));
+
+  Future<Response> createTeacher(Map<String, dynamic> data) {
+    return _dio.post(ApiConfig.staffTeachers, data: data);
+  }
+
+  Future<Response> updateTeacher(int id, Map<String, dynamic> data) {
+    return _dio.put(ApiConfig.staffTeacherDetail(id), data: data);
+  }
+
+  Future<Response> deleteTeacher(int id) =>
+      _dio.delete(ApiConfig.staffTeacherDetail(id));
+
+  /// Teacher CV link: {success, cv_url} or 404 'No CV on file'.
+  Future<Response> getTeacherCv(int id) =>
+      _dio.get(ApiConfig.staffTeacherCv(id));
+
+  /// Teacher export as CSV. Plain text (not JSON) — fetched with
+  /// ResponseType.plain and shown in a dialog with a copy button; the
+  /// app has no file-download flow, and opening the URL in a browser
+  /// would lose the Bearer token, so no download is attempted.
+  Future<Response> exportTeachers() => _dio.get(
+        ApiConfig.staffTeachersExport,
+        options: Options(responseType: ResponseType.plain),
+      );
+
+  // ==================== REQUESTS ====================
+
+  /// Requests queue: ?kind=tutor|guardian_number&status=…
+  /// Returns requests + guardian_number_requests_available.
+  Future<Response> getRequests({String? kind, String? status}) {
+    return _dio.get(ApiConfig.staffRequests, queryParameters: {
+      if (kind != null && kind.isNotEmpty) 'kind': kind,
+      if (status != null && status.isNotEmpty) 'status': status,
+    });
+  }
+
+  Future<Response> approveRequest(String id) =>
+      _dio.post(ApiConfig.staffRequestApprove(id));
+
+  Future<Response> rejectRequest(String id) =>
+      _dio.post(ApiConfig.staffRequestReject(id));
+
+  /// Delete a pending/rejected request (tutor or guardian-number).
+  Future<Response> deleteRequest(String id) =>
+      _dio.delete(ApiConfig.staffRequestDelete(id));
+
+  // ==================== STAFF NOTIFICATIONS ====================
+
+  Future<Response> getStaffNotifications({bool unreadOnly = false}) {
+    return _dio.get(ApiConfig.staffNotifications, queryParameters: {
+      if (unreadOnly) 'unread_only': 1,
+    });
+  }
+
+  Future<Response> markStaffNotificationRead(int id) =>
+      _dio.post(ApiConfig.staffNotificationRead(id));
+
+  Future<Response> getStaffNotificationsUnreadCount() =>
+      _dio.get(ApiConfig.staffNotificationsUnreadCount);
+
+  // ==================== TRANSACTIONS ====================
+
+  Future<Response> getTransactions() =>
+      _dio.get(ApiConfig.staffTransactions);
+
+  Future<Response> getTransactionReceipts() =>
+      _dio.get(ApiConfig.staffTransactionReceipts);
+
+  Future<Response> getTransactionOfficeCosts() =>
+      _dio.get(ApiConfig.staffTransactionOfficeCosts);
 
   Future<Response> getTuitions() => _dio.get(ApiConfig.staffTuitions);
 
@@ -266,7 +374,21 @@ class StaffApiService {
   }
 
   /// Staff's own call history (with a recording URL when one exists).
-  Future<Response> getCallLogs() => _dio.get(ApiConfig.staffCallLogs);
+  /// Optional filters: free-text search, a date (YYYY-MM-DD) and a
+  /// status (Initiated / Failed, the website's two values), plus
+  /// pagination — 30/page, like the website. Response carries a
+  /// `pagination` map {page, per_page, total, total_pages}.
+  /// No phone search — guardian numbers are never searchable
+  /// or displayed unmasked.
+  Future<Response> getCallLogs(
+      {String? search, String? date, String? status, int page = 1}) {
+    return _dio.get(ApiConfig.staffCallLogs, queryParameters: {
+      if (search != null && search.isNotEmpty) 'search': search,
+      if (date != null && date.isNotEmpty) 'date': date,
+      if (status != null && status.isNotEmpty) 'status': status,
+      'page': page,
+    });
+  }
 
   /// Scheduled demo/visit verifications for the staff member's leads.
   Future<Response> getDemos() => _dio.get(ApiConfig.staffDemos);
@@ -328,6 +450,142 @@ class StaffApiService {
   Future<Response> updateTuition(int id, Map<String, dynamic> data) {
     return _dio.put(ApiConfig.staffTuitionDetail(id), data: data);
   }
+
+  /// Delete one tuition. The backend refuses it when a live
+  /// assignment exists (422) — delete the assignment first.
+  Future<Response> deleteTuition(int id) =>
+      _dio.delete(ApiConfig.staffTuitionDetail(id));
+
+  /// Delete several tuitions at once (website bulkDelete parity).
+  Future<Response> bulkDeleteTuitions(List<int> ids) {
+    return _dio.post(ApiConfig.staffTuitionBulkDelete, data: {'ids': ids});
+  }
+
+  /// Set the status of several tuitions at once. Only Available /
+  /// Pending / Processing are accepted — Booked and Cancelled are
+  /// refused by the backend (Booked is auto on assignment, Cancelled
+  /// only on admin cancel approval).
+  Future<Response> bulkUpdateTuitionStatus(List<int> ids, String status) {
+    return _dio.post(ApiConfig.staffTuitionBulkStatus,
+        data: {'ids': ids, 'status': status});
+  }
+
+  /// Upload tuitions from a CSV file (website upload() parity: same
+  /// column order, header row skipped, status always Available).
+  /// Multipart — the file is sent as `csv_file_input`.
+  Future<Response> uploadTuitionsCsv(String filePath, String fileName) async {
+    final form = FormData.fromMap({
+      'csv_file_input': await MultipartFile.fromFile(filePath,
+          filename: fileName),
+    });
+    return _dio.post(ApiConfig.staffTuitionUpload, data: form);
+  }
+
+  /// Manual SMS to a tuition's guardian. The number is resolved
+  /// server-side and never comes to the app; the backend answers 503
+  /// until an SMS gateway is configured on the server.
+  Future<Response> sendManualSms(int id, String message) {
+    return _dio.post(ApiConfig.staffTuitionManualSms(id), data: {
+      'message': message,
+    });
+  }
+
+  /// Admin-only: approve a tuition-level pending cancellation
+  /// (tuition becomes Cancelled). Backend returns 403 otherwise.
+  Future<Response> approveTuitionCancellation(int id) => _dio.post(
+      ApiConfig.staffTuitionCancellationApprove(id));
+
+  /// Admin-only: reset a tuition with a pending cancellation back
+  /// to Available. Backend returns 403 otherwise.
+  Future<Response> resetTuitionToAvailable(int id) =>
+      _dio.post(ApiConfig.staffTuitionCancellationReset(id));
+
+  /// Record a transaction / receipt / office cost. kind: receipt |
+  /// office_cost | transaction. The backend picks the real table
+  /// that exists and answers 503 when none does.
+  Future<Response> createTransaction({
+    required String kind,
+    required double amount,
+    String? title,
+    String? status,
+    String? date,
+    String? note,
+  }) {
+    return _dio.post(ApiConfig.staffTransactions, data: {
+      'kind': kind,
+      'amount': amount,
+      if (title != null && title.isNotEmpty) 'title': title,
+      if (status != null && status.isNotEmpty) 'status': status,
+      if (date != null && date.isNotEmpty) 'date': date,
+      if (note != null && note.isNotEmpty) 'note': note,
+    });
+  }
+
+  /// Areas (Manage website Area model). Optional city filter.
+  Future<Response> getAreas({String? city}) =>
+      _dio.get(ApiConfig.staffAreas, queryParameters: {
+        if (city != null && city.isNotEmpty) 'city': city,
+      });
+
+  Future<Response> createArea(String area, {String? city}) {
+    return _dio.post(ApiConfig.staffAreas, data: {
+      'area': area,
+      if (city != null && city.isNotEmpty) 'city': city,
+    });
+  }
+
+  Future<Response> deleteArea(int id) =>
+      _dio.delete(ApiConfig.staffAreaDetail(id));
+
+  /// Notify one teacher: writes a row to their teacher_notifications
+  /// inbox (same table the teacher panel reads). No SMS — there is
+  /// no SMS gateway; the tray push comes from the existing FCM flow.
+  Future<Response> notifyTeacher(int id,
+      {required String title,
+      required String body,
+      int? tuitionId,
+      String? type}) {
+    return _dio.post(ApiConfig.staffNotifyTeacher(id), data: {
+      'title': title,
+      'body': body,
+      if (tuitionId != null) 'tuition_id': tuitionId,
+      if (type != null && type.isNotEmpty) 'type': type,
+    });
+  }
+
+  /// Office settings the staff app may see: WhatsApp numbers.
+  Future<Response> getSettings() => _dio.get(ApiConfig.staffSettings);
+
+  /// Save one setting (key: phone_number | whatsapp_number).
+  Future<Response> updateSetting(String key, String value) {
+    return _dio.put(ApiConfig.staffSettings,
+        data: {'key': key, 'value': value});
+  }
+
+  /// Edit the logged-in staff member's own profile (name / phone /
+  /// extension only — never username, password, status or role).
+  Future<Response> updateOwnProfile(Map<String, dynamic> data) {
+    return _dio.put(ApiConfig.staffProfile, data: data);
+  }
+
+  /// Cancellation requests list (read-only; decisions stay admin-only).
+  Future<Response> getAssignmentCancellations() =>
+      _dio.get(ApiConfig.staffAssignmentCancellations);
+
+  /// Recordings of the calls about one assignment (teacher_call_logs
+  /// for its tuition, each with a signed recording_url when the PBX
+  /// has one). Audio plays by opening recording_url, same as call logs.
+  Future<Response> getAssignmentRecordings(int id) =>
+      _dio.get(ApiConfig.staffAssignmentRecordings(id));
+
+  /// Masked click-to-call to the assignment's teacher / guardian
+  /// (Issabel bridge — the number is resolved server-side only and
+  /// never sent to the app).
+  Future<Response> callAssignmentTeacher(int id) =>
+      _dio.post(ApiConfig.staffAssignmentCallTeacher(id));
+
+  Future<Response> callAssignmentGuardian(int id) =>
+      _dio.post(ApiConfig.staffAssignmentCallGuardian(id));
 
   /// Admin-only cancellation decisions (backend returns 403 otherwise).
   Future<Response> approveCancellation(int assignmentId) => _dio.post(

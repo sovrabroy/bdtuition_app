@@ -21,9 +21,40 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   List<dynamic> _tuitions = [];
   List<dynamic> _teachers = [];
   List<dynamic> _callLogs = [];
+  // Pagination of the last call-logs response: {page, per_page,
+  // total, total_pages} — 30/page, like the website.
+  Map<String, dynamic> _callLogsPagination = {};
   List<dynamic> _demos = [];
   List<dynamic> _checkIns = [];
   List<dynamic> _guardianRequests = [];
+  // ---- My Calls ----
+  Map<String, dynamic> _myCallsStats = {};
+  bool _myCallsStatsLoading = false;
+  // ---- Assignments: view tabs + reports ----
+  String _assignmentsView = 'all';
+  Map<String, dynamic> _assignmentReport = {};
+  // ---- Assignment cancellation requests (pending list) ----
+  List<dynamic> _assignmentCancellations = [];
+  bool _assignmentCancellationsLoading = false;
+  // ---- Requests queue (tutor + guardian-number) ----
+  List<dynamic> _requests = [];
+  bool? _guardianNumberRequestsAvailable;
+  bool _requestsLoading = false;
+  // ---- Staff notifications ----
+  List<dynamic> _staffNotifications = [];
+  int _unreadCount = 0;
+  bool _notificationsLoading = false;
+  // ---- Transactions ----
+  List<dynamic> _transactions = [];
+  List<dynamic> _transactionSources = [];
+  bool _transactionsLoading = false;
+  String _transactionsTab = 'all';
+  // ---- Areas (M36) + Settings (M38) ----
+  List<dynamic> _areas = [];
+  bool _areasLoading = false;
+  Map<String, dynamic> _settings = {};
+  bool _settingsAvailable = false;
+  bool _settingsLoading = false;
   // ---- My Tuition (call panel) ----
   List<dynamic> _myTuitions = [];
   List<dynamic> _myTuitionFolders = [];
@@ -59,9 +90,33 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   List<dynamic> get tuitions => _tuitions;
   List<dynamic> get teachers => _teachers;
   List<dynamic> get callLogs => _callLogs;
+  Map<String, dynamic> get callLogsPagination => _callLogsPagination;
   List<dynamic> get demos => _demos;
   List<dynamic> get checkIns => _checkIns;
   List<dynamic> get guardianRequests => _guardianRequests;
+  Map<String, dynamic> get myCallsStats => _myCallsStats;
+  bool get myCallsStatsLoading => _myCallsStatsLoading;
+  String get assignmentsView => _assignmentsView;
+  Map<String, dynamic> get assignmentReport => _assignmentReport;
+  List<dynamic> get assignmentCancellations => _assignmentCancellations;
+  bool get assignmentCancellationsLoading =>
+      _assignmentCancellationsLoading;
+  List<dynamic> get requests => _requests;
+  bool? get guardianNumberRequestsAvailable =>
+      _guardianNumberRequestsAvailable;
+  bool get requestsLoading => _requestsLoading;
+  List<dynamic> get staffNotifications => _staffNotifications;
+  int get unreadCount => _unreadCount;
+  bool get notificationsLoading => _notificationsLoading;
+  List<dynamic> get transactions => _transactions;
+  List<dynamic> get transactionSources => _transactionSources;
+  bool get transactionsLoading => _transactionsLoading;
+  String get transactionsTab => _transactionsTab;
+  List<dynamic> get areas => _areas;
+  bool get areasLoading => _areasLoading;
+  Map<String, dynamic> get settings => _settings;
+  bool get settingsAvailable => _settingsAvailable;
+  bool get settingsLoading => _settingsLoading;
   List<dynamic> get myTuitions => _myTuitions;
   List<dynamic> get myTuitionFolders => _myTuitionFolders;
   bool get myTuitionsLoading => _myTuitionsLoading;
@@ -553,17 +608,22 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     }
   }
 
-  Future<void> loadCallLogs() async {
+  Future<void> loadCallLogs(
+      {String? search, String? date, String? status, int page = 1}) async {
     _callLogsLoading = true;
     _error = null;
     notifyListeners();
     try {
-      final res = await _api.getCallLogs();
+      final res = await _api.getCallLogs(
+          search: search, date: date, status: status, page: page);
       final data = res.data;
       if (data is Map && data['success'] == true) {
         _callLogs = maskPhoneFieldsInList((data['call_logs'] as List?) ??
             (data['data'] as List?) ??
             []);
+        final pg = data['pagination'];
+        _callLogsPagination =
+            pg is Map ? Map<String, dynamic>.from(pg) : {};
       } else if (data is Map) {
         _error = data['message']?.toString();
       }
@@ -571,6 +631,28 @@ class StaffProvider with ChangeNotifier implements ChatSource {
       _error = _errorMessage(e);
     }
     _callLogsLoading = false;
+    notifyListeners();
+  }
+
+  /// My Calls stats (Total / Today / Today OK / Today Failed /
+  /// People / People Today).
+  Future<void> loadMyCallsStats() async {
+    _myCallsStatsLoading = true;
+    notifyListeners();
+    try {
+      final res = await _api.getMyCallsStats();
+      final data = res.data;
+      if (data is Map && data['success'] == true) {
+        final s = data['stats'];
+        _myCallsStats = s is Map ? Map<String, dynamic>.from(s) : {};
+        _error = null;
+      } else if (data is Map) {
+        _error = data['message']?.toString();
+      }
+    } catch (e) {
+      _error = _errorMessage(e);
+    }
+    _myCallsStatsLoading = false;
     notifyListeners();
   }
 
@@ -719,12 +801,257 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     }
   }
 
+  // ==================== TUITION DELETE / BULK / CSV / SMS /
+  // TUITION-LEVEL CANCELLATION (M5, M6, M7, M10, M11) ==============
+
+  /// M5 — Delete one tuition. Backend refuses (422) when a live
+  /// assignment exists; the message is surfaced as-is.
+  Future<Map<String, dynamic>> deleteTuition(int id) async {
+    try {
+      final res = await _api.deleteTuition(id);
+      final result = Map<String, dynamic>.from(res.data as Map);
+      if (result['success'] == true) await loadTuitions();
+      return result;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// M6 — Delete several tuitions at once.
+  Future<Map<String, dynamic>> bulkDeleteTuitions(List<int> ids) async {
+    try {
+      final res = await _api.bulkDeleteTuitions(ids);
+      final result = Map<String, dynamic>.from(res.data as Map);
+      if (result['success'] == true) await loadTuitions();
+      return result;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// M6 — Set several tuitions to Available / Pending / Processing.
+  /// Booked / Cancelled are refused by the backend (422).
+  Future<Map<String, dynamic>> bulkUpdateTuitionStatus(
+      List<int> ids, String status) async {
+    try {
+      final res = await _api.bulkUpdateTuitionStatus(ids, status);
+      final result = Map<String, dynamic>.from(res.data as Map);
+      if (result['success'] == true) await loadTuitions();
+      return result;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// M7 — Upload tuitions from a CSV file. Returns the backend's
+  /// {success, imported, skipped, message}.
+  Future<Map<String, dynamic>> uploadTuitionsCsv(
+      String filePath, String fileName) async {
+    try {
+      final res = await _api.uploadTuitionsCsv(filePath, fileName);
+      final result = Map<String, dynamic>.from(res.data as Map);
+      if (result['success'] == true) await loadTuitions();
+      return result;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// M10 — Manual SMS to a tuition's guardian. The number is
+  /// resolved server-side; until an SMS gateway is configured the
+  /// backend answers 503 and this returns its message as-is.
+  Future<Map<String, dynamic>> sendManualSms(
+      int id, String message) async {
+    try {
+      final res = await _api.sendManualSms(id, message);
+      return Map<String, dynamic>.from(res.data as Map);
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// M11 — Admin-only: approve a tuition-level pending
+  /// cancellation (tuition becomes Cancelled).
+  Future<Map<String, dynamic>> approveTuitionCancellation(int id) async {
+    try {
+      final res = await _api.approveTuitionCancellation(id);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) await loadTuitions();
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// M11 — Admin-only: reset a pending-cancellation tuition back
+  /// to Available.
+  Future<Map<String, dynamic>> resetTuitionToAvailable(int id) async {
+    try {
+      final res = await _api.resetTuitionToAvailable(id);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) await loadTuitions();
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  // ==================== TRANSACTIONS: CREATE (M30) =================
+
+  /// Record a transaction / receipt / office cost, then reload the
+  /// list on the tab the new row belongs to.
+  Future<Map<String, dynamic>> createTransaction({
+    required String kind,
+    required double amount,
+    String? title,
+    String? status,
+    String? date,
+    String? note,
+  }) async {
+    try {
+      final res = await _api.createTransaction(
+        kind: kind,
+        amount: amount,
+        title: title,
+        status: status,
+        date: date,
+        note: note,
+      );
+      final result = Map<String, dynamic>.from(res.data as Map);
+      if (result['success'] == true) {
+        await loadTransactions(
+            tab: kind == 'receipt'
+                ? 'receipts'
+                : kind == 'office_cost'
+                    ? 'office-costs'
+                    : 'all');
+      }
+      return result;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  // ==================== AREAS (M36) ================================
+
+  Future<void> loadAreas({String? city}) async {
+    _areasLoading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final res = await _api.getAreas(city: city);
+      final data = res.data;
+      if (data is Map && data['success'] == true) {
+        _areas = (data['areas'] as List?) ?? (data['data'] as List?) ?? [];
+      } else if (data is Map) {
+        _error = data['message']?.toString();
+      }
+    } catch (e) {
+      _error = _errorMessage(e);
+    }
+    _areasLoading = false;
+    notifyListeners();
+  }
+
+  Future<Map<String, dynamic>> createArea(String area,
+      {String? city}) async {
+    try {
+      final res = await _api.createArea(area, city: city);
+      final result = Map<String, dynamic>.from(res.data as Map);
+      if (result['success'] == true) await loadAreas();
+      return result;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> deleteArea(int id) async {
+    try {
+      final res = await _api.deleteArea(id);
+      final result = Map<String, dynamic>.from(res.data as Map);
+      if (result['success'] == true) await loadAreas();
+      return result;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  // ==================== NOTIFY TEACHER (M35) =======================
+
+  /// Notify one teacher (writes their teacher_notifications inbox
+  /// row). Returns the backend message as-is.
+  Future<Map<String, dynamic>> notifyTeacher(int id,
+      {required String title,
+      required String body,
+      int? tuitionId,
+      String? type}) async {
+    try {
+      final res = await _api.notifyTeacher(id,
+          title: title, body: body, tuitionId: tuitionId, type: type);
+      return Map<String, dynamic>.from(res.data as Map);
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  // ==================== SETTINGS (M38) + OWN PROFILE (M37) ========
+
+  Future<void> loadSettings() async {
+    _settingsLoading = true;
+    notifyListeners();
+    try {
+      final res = await _api.getSettings();
+      final data = res.data;
+      if (data is Map && data['success'] == true) {
+        final s = data['settings'];
+        _settings = s is Map ? Map<String, dynamic>.from(s) : {};
+        if (data['settings_available'] is bool) {
+          _settingsAvailable = data['settings_available'] as bool;
+        } else {
+          _settingsAvailable = _settings.isNotEmpty;
+        }
+      }
+    } catch (_) {}
+    _settingsLoading = false;
+    notifyListeners();
+  }
+
+  /// Save one setting (phone_number | whatsapp_number), then reload.
+  Future<Map<String, dynamic>> updateSetting(
+      String key, String value) async {
+    try {
+      final res = await _api.updateSetting(key, value);
+      final result = Map<String, dynamic>.from(res.data as Map);
+      if (result['success'] == true) await loadSettings();
+      return result;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// M37 — Edit the logged-in staff member's own profile (name /
+  /// phone / extension only). Refreshes the session on success.
+  Future<Map<String, dynamic>> updateOwnProfile(
+      Map<String, dynamic> data) async {
+    try {
+      final res = await _api.updateOwnProfile(data);
+      final result = Map<String, dynamic>.from(res.data as Map);
+      if (result['success'] == true) await loadProfile();
+      return result;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
   /// Admin-only: approve a pending cancellation.
   Future<Map<String, dynamic>> approveCancellation(int assignmentId) async {
     try {
       final res = await _api.approveCancellation(assignmentId);
       final data = Map<String, dynamic>.from(res.data as Map);
-      if (data['success'] == true) await loadAssignments();
+      if (data['success'] == true) {
+        await loadAssignments();
+        await loadAssignmentCancellations();
+      }
       return data;
     } catch (e) {
       return {'success': false, 'message': _errorMessage(e)};
@@ -736,8 +1063,74 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     try {
       final res = await _api.rejectCancellation(assignmentId);
       final data = Map<String, dynamic>.from(res.data as Map);
-      if (data['success'] == true) await loadAssignments();
+      if (data['success'] == true) {
+        await loadAssignments();
+        await loadAssignmentCancellations();
+      }
       return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Pending cancellation requests (read-only list). Approve/reject
+  /// stay admin-only — the list screen hides those buttons from
+  /// non-admins, and the backend returns 403 for them too.
+  Future<void> loadAssignmentCancellations() async {
+    _assignmentCancellationsLoading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final res = await _api.getAssignmentCancellations();
+      final data = res.data;
+      if (data is Map && data['success'] == true) {
+        _assignmentCancellations = maskPhoneFieldsInList(
+            (data['cancellations'] as List?) ??
+                (data['data'] as List?) ??
+                []);
+      } else if (data is Map) {
+        _error = data['message']?.toString();
+      }
+    } catch (e) {
+      _error = _errorMessage(e);
+    }
+    _assignmentCancellationsLoading = false;
+    notifyListeners();
+  }
+
+  /// Recordings of the calls about one assignment. Returns the raw
+  /// response map ({success, recordings:[...]}) — the screen reads
+  /// recording_url per row and opens it in an external player.
+  Future<Map<String, dynamic>> getAssignmentRecordings(int id) async {
+    try {
+      final res = await _api.getAssignmentRecordings(id);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      final rows = data['recordings'];
+      if (rows is List) {
+        data['recordings'] = maskPhoneFieldsInList(rows);
+      }
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Masked Issabel call to the assignment's teacher / guardian. The
+  /// number is resolved server-side only — nothing unmasked is
+  /// returned, and the app only shows the backend's message.
+  Future<Map<String, dynamic>> callAssignmentTeacher(int id) async {
+    try {
+      final res = await _api.callAssignmentTeacher(id);
+      return Map<String, dynamic>.from(res.data as Map);
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> callAssignmentGuardian(int id) async {
+    try {
+      final res = await _api.callAssignmentGuardian(id);
+      return Map<String, dynamic>.from(res.data as Map);
     } catch (e) {
       return {'success': false, 'message': _errorMessage(e)};
     }
@@ -785,17 +1178,43 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     }
   }
 
-  Future<void> loadAssignments() async {
+  /// view: null/'all' = list, 'mine' | 'complete' | 'cancelled' =
+  /// filtered lists, 'reports' = {success, report:{by_status,
+  /// by_month, total}}. The backend sends by_status as a LIST of
+  /// {status, total} rows — normalised here to the Map the reports
+  /// screen reads, and both 'report' and 'reports' keys are accepted.
+  Future<void> loadAssignments({String? view}) async {
     _assignmentsLoading = true;
     _error = null;
+    if (view != null) _assignmentsView = view;
     notifyListeners();
     try {
-      final res = await _api.getAssignments();
+      final res = await _api.getAssignments(
+          view: _assignmentsView == 'all' ? null : _assignmentsView);
       final data = res.data;
       if (data is Map && data['success'] == true) {
-        _assignments = maskPhoneFieldsInList((data['assignments'] as List?) ??
-            (data['data'] as List?) ??
-            []);
+        final rawReport = data['report'] ?? data['reports'];
+        if (rawReport is Map) {
+          final report = Map<String, dynamic>.from(rawReport);
+          final byStatus = report['by_status'];
+          if (byStatus is List) {
+            final asMap = <String, dynamic>{};
+            for (final row in byStatus) {
+              final m = row as Map<String, dynamic>? ?? {};
+              final key = (m['status'] ?? '').toString();
+              if (key.isNotEmpty) asMap[key] = m['total'] ?? 0;
+            }
+            report['by_status'] = asMap;
+          }
+          _assignmentReport = report;
+          _assignments = [];
+        } else {
+          _assignmentReport = {};
+          _assignments = maskPhoneFieldsInList(
+              (data['assignments'] as List?) ??
+                  (data['data'] as List?) ??
+                  []);
+        }
       } else if (data is Map) {
         _error = data['message']?.toString();
       }
@@ -803,6 +1222,312 @@ class StaffProvider with ChangeNotifier implements ChatSource {
       _error = _errorMessage(e);
     }
     _assignmentsLoading = false;
+    notifyListeners();
+  }
+
+  /// Edit an assignment (teacher / date / comment). Never Booked or
+  /// Cancelled — the backend refuses those.
+  Future<Map<String, dynamic>> updateAssignment(int id,
+      {int? teacherId, String? date, String? comment}) async {
+    try {
+      final res = await _api.updateAssignment(id,
+          teacherId: teacherId, date: date, comment: comment);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) await loadAssignments(view: _assignmentsView);
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Delete an assignment (only non-cancelled / non-completed ones are
+  /// offered in the UI; the backend enforces the rule too).
+  Future<Map<String, dynamic>> deleteAssignment(int id) async {
+    try {
+      final res = await _api.deleteAssignment(id);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) await loadAssignments(view: _assignmentsView);
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> addAssignmentComment(
+      int id, String comment) async {
+    try {
+      final res = await _api.addAssignmentComment(id, comment);
+      return Map<String, dynamic>.from(res.data as Map);
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> deleteAssignmentComment(
+      int id, int commentId) async {
+    try {
+      final res = await _api.deleteAssignmentComment(id, commentId);
+      return Map<String, dynamic>.from(res.data as Map);
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  // ==================== TEACHERS (CRUD + EXPORT + CV) ====================
+
+  Future<Map<String, dynamic>> getTeacherDetail(int id) async {
+    try {
+      final res = await _api.getTeacherDetail(id);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      final t = data['teacher'] ?? data['data'];
+      if (t is Map) {
+        data['teacher'] =
+            maskPhoneFieldsInMap(Map<String, dynamic>.from(t));
+        data['data'] = data['teacher'];
+      }
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> createTeacher(
+      Map<String, dynamic> data) async {
+    try {
+      final res = await _api.createTeacher(data);
+      final result = Map<String, dynamic>.from(res.data as Map);
+      if (result['success'] == true) await loadTeachers();
+      return result;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> updateTeacher(
+      int id, Map<String, dynamic> data) async {
+    try {
+      final res = await _api.updateTeacher(id, data);
+      final result = Map<String, dynamic>.from(res.data as Map);
+      if (result['success'] == true) await loadTeachers();
+      return result;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Delete a teacher. The backend returns 422 with a message when the
+  /// teacher still has active assignments — surfaced as-is.
+  Future<Map<String, dynamic>> deleteTeacher(int id) async {
+    try {
+      final res = await _api.deleteTeacher(id);
+      final result = Map<String, dynamic>.from(res.data as Map);
+      if (result['success'] == true) await loadTeachers();
+      return result;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Returns {'success': true, 'csv': '...'} on success.
+  Future<Map<String, dynamic>> exportTeachers() async {
+    try {
+      final res = await _api.exportTeachers();
+      final data = res.data;
+      if (data is String) return {'success': true, 'csv': data};
+      if (data is Map && data['success'] == true) {
+        return {
+          'success': true,
+          'csv': (data['csv'] ?? data['data'] ?? '').toString()
+        };
+      }
+      return {
+        'success': false,
+        'message': data is Map
+            ? (data['message']?.toString() ?? 'Export failed')
+            : 'Export failed'
+      };
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Returns {'success': true, 'cv_url': ...} or success:false with the
+  /// backend message ('No CV on file' on 404).
+  Future<Map<String, dynamic>> getTeacherCv(int id) async {
+    try {
+      final res = await _api.getTeacherCv(id);
+      return Map<String, dynamic>.from(res.data as Map);
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  // ==================== REQUESTS QUEUE ====================
+
+  Future<void> loadRequests({String? kind, String? status}) async {
+    _requestsLoading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final res = await _api.getRequests(kind: kind, status: status);
+      final data = res.data;
+      if (data is Map && data['success'] == true) {
+        _requests = maskPhoneFieldsInList((data['requests'] as List?) ??
+            (data['data'] as List?) ??
+            []);
+        final avail = data['guardian_number_requests_available'];
+        if (avail is bool) _guardianNumberRequestsAvailable = avail;
+      } else if (data is Map) {
+        _error = data['message']?.toString();
+      }
+    } catch (e) {
+      _error = _errorMessage(e);
+    }
+    _requestsLoading = false;
+    notifyListeners();
+  }
+
+  Future<Map<String, dynamic>> approveRequest(String id,
+      {String? kind, String? status}) async {
+    try {
+      final res = await _api.approveRequest(id);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) {
+        await loadRequests(kind: kind, status: status);
+      }
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> rejectRequest(String id,
+      {String? kind, String? status}) async {
+    try {
+      final res = await _api.rejectRequest(id);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) {
+        await loadRequests(kind: kind, status: status);
+      }
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Delete a pending/rejected request. The backend returns 422 for
+  /// a processing/approved request — surfaced as-is.
+  Future<Map<String, dynamic>> deleteRequest(String id,
+      {String? kind, String? status}) async {
+    try {
+      final res = await _api.deleteRequest(id);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) {
+        await loadRequests(kind: kind, status: status);
+      }
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  // ==================== STAFF NOTIFICATIONS ====================
+
+  Future<void> loadStaffNotifications({bool unreadOnly = false}) async {
+    _notificationsLoading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final res = await _api.getStaffNotifications(unreadOnly: unreadOnly);
+      final data = res.data;
+      if (data is Map && data['success'] == true) {
+        final list = (data['notifications'] as List?) ??
+            (data['data'] as List?) ??
+            [];
+        // Unread first, then newest first.
+        final sorted = List<dynamic>.from(list);
+        sorted.sort((a, b) {
+          final am = a as Map<String, dynamic>? ?? {};
+          final bm = b as Map<String, dynamic>? ?? {};
+          final aRead = am['is_read'] == true || am['is_read'] == 1;
+          final bRead = bm['is_read'] == true || bm['is_read'] == 1;
+          if (aRead != bRead) return aRead ? 1 : -1;
+          return '${bm['created_at'] ?? ''}'
+              .compareTo('${am['created_at'] ?? ''}');
+        });
+        _staffNotifications = sorted;
+      } else if (data is Map) {
+        _error = data['message']?.toString();
+      }
+    } catch (e) {
+      _error = _errorMessage(e);
+    }
+    _notificationsLoading = false;
+    notifyListeners();
+  }
+
+  Future<void> loadUnreadCount() async {
+    try {
+      final res = await _api.getStaffNotificationsUnreadCount();
+      final data = res.data;
+      if (data is Map && data['success'] == true) {
+        _unreadCount = _asInt(data['unread_count']);
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>> markStaffNotificationRead(int id) async {
+    try {
+      final res = await _api.markStaffNotificationRead(id);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) {
+        for (final n in _staffNotifications) {
+          if (n is Map && _asInt(n['id']) == id) {
+            n['is_read'] = true;
+          }
+        }
+        await loadUnreadCount();
+        notifyListeners();
+      }
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  // ==================== TRANSACTIONS ====================
+
+  /// tab: 'all' | 'receipts' | 'office-costs'.
+  Future<void> loadTransactions({String tab = 'all'}) async {
+    _transactionsLoading = true;
+    _error = null;
+    _transactionsTab = tab;
+    notifyListeners();
+    try {
+      final res = tab == 'receipts'
+          ? await _api.getTransactionReceipts()
+          : tab == 'office-costs'
+              ? await _api.getTransactionOfficeCosts()
+              : await _api.getTransactions();
+      final data = res.data;
+      if (data is Map && data['success'] == true) {
+        // Tab endpoints use their own key: 'transactions' (all),
+        // 'receipts', 'office_costs' — not 'transactions' everywhere.
+        _transactions = (data['transactions'] as List?) ??
+            (data['receipts'] as List?) ??
+            (data['office_costs'] as List?) ??
+            (data['data'] as List?) ??
+            [];
+        final sources = data['sources_available'];
+        if (sources is List) _transactionSources = sources;
+      } else if (data is Map) {
+        _error = data['message']?.toString();
+      }
+    } catch (e) {
+      _error = _errorMessage(e);
+    }
+    _transactionsLoading = false;
     notifyListeners();
   }
 
@@ -879,9 +1604,24 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     _tuitions = [];
     _teachers = [];
     _callLogs = [];
+    _callLogsPagination = {};
     _demos = [];
     _checkIns = [];
     _guardianRequests = [];
+    _myCallsStats = {};
+    _assignmentReport = {};
+    _assignmentCancellations = [];
+    _assignmentsView = 'all';
+    _requests = [];
+    _guardianNumberRequestsAvailable = null;
+    _staffNotifications = [];
+    _unreadCount = 0;
+    _transactions = [];
+    _transactionSources = [];
+    _transactionsTab = 'all';
+    _areas = [];
+    _settings = {};
+    _settingsAvailable = false;
     _dashboard = {};
     notifyListeners();
   }

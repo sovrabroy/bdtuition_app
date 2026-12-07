@@ -51,19 +51,77 @@ class ApiConfig {
   static String staffLeadApprove(int id) => '/staff/leads/$id/approve';
   static const String staffAssignments = '/staff/assignments';
   static String staffAssignmentDetail(int id) => '/staff/assignments/$id';
+  static String staffAssignmentComments(int id) =>
+      '/staff/assignments/$id/comments';
+  static String staffAssignmentCommentDetail(int id, int commentId) =>
+      '/staff/assignments/$id/comments/$commentId';
   // Cancellation decisions — admin only (backend returns 403 otherwise).
   static String staffAssignmentCancellationApprove(int id) =>
       '/staff/assignments/$id/cancellation/approve';
   static String staffAssignmentCancellationReject(int id) =>
       '/staff/assignments/$id/cancellation/reject';
+  // Cancellation requests list (read-only; decisions stay admin-only).
+  static const String staffAssignmentCancellations =
+      '/staff/assignments/cancellations';
+  // Assignment recordings (teacher_call_logs for the assignment's
+  // tuition, with signed recording_url per row when the PBX has one)
+  // and masked Issabel calls to the assignment's teacher / guardian.
+  static String staffAssignmentRecordings(int id) =>
+      '/staff/assignments/$id/recordings';
+  static String staffAssignmentCallTeacher(int id) =>
+      '/staff/assignments/$id/call-teacher';
+  static String staffAssignmentCallGuardian(int id) =>
+      '/staff/assignments/$id/call-guardian';
   static const String staffTuitions = '/staff/tuitions';
   static String staffTuitionDetail(int id) => '/staff/tuitions/$id';
+  // Tuition delete / bulk actions / CSV upload / manual SMS /
+  // tuition-level pending-cancellation decisions (admin only).
+  static const String staffTuitionBulkDelete = '/staff/tuitions/bulk-delete';
+  static const String staffTuitionBulkStatus = '/staff/tuitions/bulk-status';
+  static const String staffTuitionUpload = '/staff/tuitions/upload';
+  static String staffTuitionManualSms(int id) =>
+      '/staff/tuitions/$id/manual-sms';
+  static String staffTuitionCancellationApprove(int id) =>
+      '/staff/tuitions/$id/cancellation/approve';
+  static String staffTuitionCancellationReset(int id) =>
+      '/staff/tuitions/$id/cancellation/reset';
+  // Areas (Manage website Area model) and Notify Teacher.
+  static const String staffAreas = '/staff/areas';
+  static String staffAreaDetail(int id) => '/staff/areas/$id';
+  static String staffNotifyTeacher(int id) => '/staff/teachers/$id/notify';
+  // Settings: office WhatsApp numbers (settings.profile / whatsapp).
+  static const String staffSettings = '/staff/settings';
   // Real Call-DB leads (mohaqtzn_call.leads) — separate from the Manage
   // tuitions in staffLeads above. Statuses: New / Called / Interested /
   // Follow Up. ?status=… and ?search=… supported.
   static const String staffCallLeads = '/staff/call-leads';
   static String staffCallLeadCall(int id) => '/staff/call-leads/$id/call';
   static const String staffTeachers = '/staff/teachers';
+  static String staffTeacherDetail(int id) => '/staff/teachers/$id';
+  static String staffTeacherCv(int id) => '/staff/teachers/$id/cv';
+  static const String staffTeachersExport = '/staff/teachers/export';
+  // My Calls stats: totals for the staff member's own calls.
+  static const String staffMyCallsStats = '/staff/my-calls/stats';
+  // Requests queue (tutor + guardian-number requests). The id is the
+  // composite string the backend returns ('tutor:12' /
+  // 'guardian_number:12') — a plain int would silently route a
+  // guardian-number decision to the tutor table.
+  static const String staffRequests = '/staff/requests';
+  static String staffRequestApprove(String id) => '/staff/requests/$id/approve';
+  static String staffRequestReject(String id) => '/staff/requests/$id/reject';
+  static String staffRequestDelete(String id) => '/staff/requests/$id';
+  // Staff notifications inbox (separate from the teacher /notifications).
+  static const String staffNotifications = '/staff/notifications';
+  static const String staffNotificationsUnreadCount =
+      '/staff/notifications/unread-count';
+  static String staffNotificationRead(int id) =>
+      '/staff/notifications/$id/read';
+  // Transactions: all / receipts / office costs.
+  static const String staffTransactions = '/staff/transactions';
+  static const String staffTransactionReceipts =
+      '/staff/transactions/receipts';
+  static const String staffTransactionOfficeCosts =
+      '/staff/transactions/office-costs';
   // My Tuition (call.bdtuition.com "My Tuition"): tuitions an admin
   // transferred to this staff member ONLY. Flow: Call first -> Approve
   // -> Assign Teacher. Staff never set Booked/Cancelled by hand.

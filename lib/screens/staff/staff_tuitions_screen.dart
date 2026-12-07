@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
 import '../../widgets/premium.dart';
+import 'staff_lead_detail_screen.dart';
 
 /// Staff tuitions list: all recent tuitions from the live staff API.
 /// Read-only in the app.
@@ -65,9 +66,23 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
     final m = item as Map<String, dynamic>? ?? {};
     final code = (m['tuition_code'] ?? m['code'] ?? '').toString();
     final status = (m['status'] ?? '').toString();
+    final id = m['id'];
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: PremiumCard(
+        // A tuition IS a lead: tapping opens the same View Details
+        // (call, approve, assign) as from the Leads tab.
+        onTap: id == null
+            ? null
+            : () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => StaffLeadDetailScreen(
+                      leadId: id is int ? id : int.tryParse('$id') ?? 0,
+                      leadTitle: code.isEmpty ? 'Tuition' : code,
+                    ),
+                  ),
+                ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

@@ -23,6 +23,8 @@ class _StaffLeadsScreenState extends State<StaffLeadsScreen> {
     ('', 'All'),
     ('new', 'New'),
     ('contacted', 'Contacted'),
+    ('available', 'Available'),
+    ('pending', 'Pending'),
     ('booked', 'Booked'),
     ('cancelled', 'Cancelled'),
   ];

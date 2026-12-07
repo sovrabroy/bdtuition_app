@@ -29,14 +29,25 @@ Backend: `guardian_backend/` — already deployed (verified 7 Dec 2026:
 "Invalid phone/email or password", not 404). Deploy steps are in
 `guardian_backend/README_BANGLA.md`.
 
-### Staff panel (complete in app, backend NOT deployed yet)
-- **Staff Login** tile on the Welcome screen. Uses the staff's existing
-  call-panel credentials (username/email/phone + password). The app
-  creates no staff account and stores no password.
-- Home with bottom nav: **Dashboard** (live counts: leads, new,
-  contacted, booked, assignments, tuitions, teachers, guardian
-  requests), **Leads** (status filter + search, tap for detail),
-  **Assignments**, **Tuitions**, **Profile** (logout).
+### Staff panel — ONE unified panel: Call + Manage (complete in app, backend NOT deployed yet)
+One staff login/session for **both** staff websites — no second login:
+- **Call side (call.bdtuition.com):** Call Leads (status filter incl.
+  Available/Pending + search), lead View Details with **copy buttons**
+  (tuition code, guardian phone, address), **Call Guardian** (masked
+  Issabel bridge — backend rings the staff member's own phone first),
+  **Call Logs** (with Play Recording when a recording URL exists),
+  **Demo Classes** (scheduled demos + OTP verification status),
+  previous **call notes** shown in lead detail, guardian requirement +
+  preferred-university field in lead detail.
+- **Manage side (manage.bdtuition.com):** Manage Assignments (tap for
+  detail — comment with **Cancellation Pending badge next to the
+  comment** as well as in the status cell), Manage Tuitions (tap a
+  tuition to open its View Details), **Approve Tuition** from lead
+  detail (status becomes Available), **Assign Teacher** from lead
+  detail (assignment is created and the lead becomes Booked
+  automatically), Teachers list, Guardian Requests list.
+- Home dashboard groups quick actions under **Call Panel** and
+  **Manage Panel**; counts now include Cancelled leads.
 - Lead detail: full lead info, status change **via the API only**
   (new / contacted / available / pending), and a call-note field.
   Booked is set automatically on teacher assignment and Cancelled only
@@ -44,6 +55,9 @@ Backend: `guardian_backend/` — already deployed (verified 7 Dec 2026:
 - Until the backend is deployed, staff login fails honestly with the
   API error (currently 404 "route could not be found"). **No fake
   login, no fake leads.**
+- Deliberately NOT in the app: admin-only **Impersonate / Login-as-
+  staff**, and the zone-fallback tuition-code rule (that is Manage's
+  server-side import logic, not an app feature).
 
 Backend: `staff_backend/` (Laravel, mirrors `guardian_backend/`).
 Deploy steps + the 2 things Sourav must confirm first are in

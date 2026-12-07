@@ -7,11 +7,18 @@ import 'staff_leads_screen.dart';
 import 'staff_assignments_screen.dart';
 import 'staff_tuitions_screen.dart';
 import 'staff_profile_screen.dart';
+import 'staff_teachers_screen.dart';
+import 'staff_call_logs_screen.dart';
+import 'staff_demos_screen.dart';
+import 'staff_guardian_requests_screen.dart';
 
-/// Staff panel home: dashboard stats + bottom nav
-/// (Dashboard / Leads / Assignments / Tuitions / Profile).
-/// Every tab reads live data from [StaffProvider]; empty lists are shown
-/// honestly with a refresh button — never mock data.
+/// Staff panel home: ONE unified panel for BOTH staff websites —
+/// call.bdtuition.com (call leads, calling, call logs, demos) and
+/// manage.bdtuition.com (assignments, tuitions, approvals) — sharing one
+/// staff login/session. Bottom nav: Dashboard / Call Leads / Assignments /
+/// Tuitions / Profile. The dashboard groups its quick actions under
+/// "Call Panel" and "Manage Panel" so staff always know which side of
+/// the office a feature belongs to, without a second login.
 class StaffHomeScreen extends StatefulWidget {
   const StaffHomeScreen({super.key});
 
@@ -21,6 +28,9 @@ class StaffHomeScreen extends StatefulWidget {
 
 class _StaffHomeScreenState extends State<StaffHomeScreen> {
   int _currentIndex = 0;
+
+  /// Switch to a bottom-nav tab (used by dashboard quick actions).
+  void goToTab(int index) => setState(() => _currentIndex = index);
 
   @override
   void initState() {
@@ -34,9 +44,9 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
   Widget build(BuildContext context) {
     const titles = [
       'Staff Dashboard',
-      'Leads',
-      'Assignments',
-      'Tuitions',
+      'Call Leads',
+      'Manage Assignments',
+      'Manage Tuitions',
       'My Profile',
     ];
     return Scaffold(
@@ -53,10 +63,10 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
           BottomNavigationBarItem(
               icon: Icon(Icons.dashboard_outlined), label: 'Dashboard'),
           BottomNavigationBarItem(
-              icon: Icon(Icons.call_outlined), label: 'Leads'),
+              icon: Icon(Icons.call_outlined), label: 'Call Leads'),
           BottomNavigationBarItem(
               icon: Icon(Icons.assignment_turned_in_outlined),
-              label: 'Assignments'),
+              label: 'Manage'),
           BottomNavigationBarItem(
               icon: Icon(Icons.school_outlined), label: 'Tuitions'),
           BottomNavigationBarItem(
@@ -123,7 +133,7 @@ class _DashboardTab extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     const Text(
-                      'Work your leads, call guardians and track assignments.',
+                      'Call + Manage in one place — work your leads, call guardians and track assignments.',
                       style: TextStyle(color: Colors.white70, fontSize: 13),
                     ),
                   ],
@@ -155,6 +165,8 @@ class _DashboardTab extends StatelessWidget {
                         Icons.phone_in_talk_outlined),
                     _stat('Booked', countOf('booked_leads'),
                         Icons.check_circle_outline),
+                    _stat('Cancelled', countOf('cancelled_leads'),
+                        Icons.cancel_outlined),
                     _stat('Assignments', countOf('total_assignments'),
                         Icons.assignment_turned_in_outlined),
                     _stat('Tuitions', countOf('total_tuitions'),
@@ -166,6 +178,51 @@ class _DashboardTab extends StatelessWidget {
                         Icons.family_restroom_outlined),
                   ],
                 ),
+                const SizedBox(height: AppTheme.gapXl),
+                // ── Unified panel: Call side ──────────────────────────
+                const SectionHeader(
+                    eyebrow: 'Call Panel',
+                    title: 'Call Work',
+                    subtitle:
+                        'call.bdtuition.com — leads, calling, call logs and demos.'),
+                const SizedBox(height: AppTheme.gapMd),
+                _quickAction(context, Icons.call_outlined, 'Call Leads',
+                    'Call guardians and update lead status', 1),
+                const SizedBox(height: 10),
+                _quickAction(context, Icons.history_outlined, 'Call Logs',
+                    'Your calls, with recordings when available', null,
+                    screen: const StaffCallLogsScreen()),
+                const SizedBox(height: 10),
+                _quickAction(context, Icons.school_outlined, 'Demo Classes',
+                    'Scheduled demos and OTP verification', null,
+                    screen: const StaffDemosScreen()),
+                const SizedBox(height: AppTheme.gapXl),
+                // ── Unified panel: Manage side ────────────────────────
+                const SectionHeader(
+                    eyebrow: 'Manage Panel',
+                    title: 'Manage Work',
+                    subtitle:
+                        'manage.bdtuition.com — assignments, tuitions, approvals and teachers.'),
+                const SizedBox(height: AppTheme.gapMd),
+                _quickAction(context, Icons.assignment_turned_in_outlined,
+                    'Manage Assignments',
+                    'All assignments, with Cancellation Pending badges', 2),
+                const SizedBox(height: 10),
+                _quickAction(context, Icons.school_outlined,
+                    'Manage Tuitions',
+                    'Tuition list, details and approval', 3),
+                const SizedBox(height: 10),
+                _quickAction(context, Icons.people_outline, 'Teachers',
+                    'Teachers you can assign to a tuition', null,
+                    screen: const StaffTeachersScreen()),
+                const SizedBox(height: 10),
+                _quickAction(
+                    context,
+                    Icons.family_restroom_outlined,
+                    'Guardian Requests',
+                    'Guardians waiting for a tutor',
+                    null,
+                    screen: const StaffGuardianRequestsScreen()),
                 const SizedBox(height: AppTheme.gapMd),
                 const Text(
                   'Counts come from the live staff API. If a count shows 0, '
@@ -180,6 +237,58 @@ class _DashboardTab extends StatelessWidget {
         );
       },
     );
+  }
+
+  /// A dashboard shortcut. [tabIndex] switches to a bottom-nav tab;
+  /// [screen] instead pushes a full screen (Teachers, Call Logs, …).
+  Widget _quickAction(BuildContext context, IconData icon, String title,
+      String subtitle, int? tabIndex,
+      {Widget? screen}) {
+    return PremiumCard(
+      onTap: () {
+        if (screen != null) {
+          Navigator.push(
+              context, MaterialPageRoute(builder: (_) => screen));
+        } else if (tabIndex != null) {
+          _goToTab(context, tabIndex);
+        }
+      },
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: AppTheme.sageSoft,
+              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+            ),
+            child: Icon(icon, color: AppTheme.forest, size: 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: const TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 2),
+                Text(subtitle,
+                    style: const TextStyle(
+                        color: AppTheme.slate, fontSize: 12)),
+              ],
+            ),
+          ),
+          const Icon(Icons.arrow_forward_ios_rounded,
+              size: 14, color: AppTheme.muted),
+        ],
+      ),
+    );
+  }
+
+  void _goToTab(BuildContext context, int index) {
+    final state = context.findAncestorStateOfType<_StaffHomeScreenState>();
+    state?.goToTab(index);
   }
 
   Widget _stat(String label, int value, IconData icon) {

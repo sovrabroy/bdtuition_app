@@ -26,7 +26,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/staff/leads/{id}', [\App\Http\Controllers\Api\StaffController::class, 'leadDetail']);
     Route::post('/staff/leads/{id}/status',    [\App\Http\Controllers\Api\StaffController::class, 'updateLeadStatus']);
     Route::post('/staff/leads/{id}/call-note', [\App\Http\Controllers\Api\StaffController::class, 'saveCallNote']);
+    // Call side: masked click-to-call (Issabel bridge) + tuition approval.
+    Route::post('/staff/leads/{id}/call',    [\App\Http\Controllers\Api\StaffController::class, 'callLead']);
+    Route::post('/staff/leads/{id}/approve', [\App\Http\Controllers\Api\StaffController::class, 'approveLead']);
+    // Manage side: assignments (creating one auto-sets the lead Booked).
     Route::get('/staff/assignments', [\App\Http\Controllers\Api\StaffController::class, 'assignments']);
+    Route::post('/staff/assignments', [\App\Http\Controllers\Api\StaffController::class, 'createAssignment']);
+    Route::get('/staff/assignments/{id}', [\App\Http\Controllers\Api\StaffController::class, 'assignmentDetail']);
     Route::get('/staff/tuitions',    [\App\Http\Controllers\Api\StaffController::class, 'tuitions']);
     Route::get('/staff/teachers',    [\App\Http\Controllers\Api\StaffController::class, 'teachers']);
+    Route::get('/staff/call-logs',   [\App\Http\Controllers\Api\StaffController::class, 'callLogs']);
+    Route::get('/staff/demos',       [\App\Http\Controllers\Api\StaffController::class, 'demos']);
+    Route::get('/staff/guardian-requests', [\App\Http\Controllers\Api\StaffController::class, 'guardianRequests']);
 });

@@ -84,8 +84,51 @@ php artisan cache:clear
 php artisan route:list | grep staff
 ```
 
-১০টা staff route দেখা উচিত (login, logout, profile, dashboard, leads,
-lead detail, status, call-note, assignments, tuitions, teachers)।
+১৮টা staff route দেখা উচিত (login, logout, profile, dashboard, leads,
+lead detail, status, call-note, **call, approve**, assignments list +
+**create + detail**, tuitions, teachers, **call-logs, demos,
+guardian-requests**)।
+
+## নতুন ফিচার (Call + Manage — একটাই Staff panel, একটাই login)
+
+অ্যাপের Staff panel এখন দুই সাইটের কাজ এক জায়গায় করে:
+
+**Call (call.bdtuition.com)**
+- **Call Guardian** — lead detail থেকে masked click-to-call: backend
+  staff-এর নিজের ফোনে ring করে guardian-এর সঙ্গে bridge করে (Issabel)।
+  এজন্য `.env`-এ বসাতে হবে:
+  ```
+  PBX_CALL_URL=https://144.79.218.25/call.php
+  PBX_CALL_SECRET=<PBX call.php-র shared secret>
+  ```
+  Secret না থাকলে call 503 দেবে — অ্যাপ ভুয়া call দেখাবে না।
+- **Call Logs** — staff-এর নিজের call history, recording URL থাকলে
+  Play Recording বোতাম। Recording call server-এ থাকে; panel-এ call_logs
+  টেবিল না থাকলে list খালি দেখাবে।
+- **Demo Classes** — scheduled demo/OTP verification list (demos টেবিল
+  থাকলে; না থাকলে খালি)।
+- **Call Notes history** — lead detail-এ আগের সব note দেখা যায়।
+
+**Manage (manage.bdtuition.com)**
+- **Approve Tuition** — lead detail থেকে approve করলে lead status
+  আপনা-আপনি **Available** হয়।
+- **Assign Teacher** — lead detail / assignments থেকে teacher বাছলে
+  assignment তৈরি হয় আর lead status আপনা-আপনি **Booked** হয়।
+- **Manage All Assignments** — assignment detail-এ comment-এর পাশেও
+  **Cancellation Pending** badge দেখায় (শুধু status cell-এ নয়)।
+- **Manage Tuitions** — tuition list থেকে tap করলে সেই tuition-এর
+  View Details খোলে (call / approve / assign সব ওখানেই)।
+- **Guardian Requirement** — lead detail-এ guardian requirement আর
+  preferred-university field দেখায় (tuition-এ থাকলে)।
+- **Copy buttons** — lead detail-এ tuition code, guardian phone আর
+  address-এর পাশে copy বোতাম।
+
+**Zone / tuition code:** tuition code বানানোর zone-fallback (address-এর
+প্রথম শব্দ) Manage-এর import logic — এটা অ্যাপের কাজ নয়, panel-এর
+সার্ভার-সাইড code-এই থাকে, তাই এর জন্য কোনো নতুন API লাগে না।
+
+**Impersonate / Login-as-staff:** এটা admin-only ফিচার (admin অন্য
+staff হয়ে ঢোকে) — staff অ্যাপে এটা ইচ্ছা করে দেওয়া হয়নি।
 
 তারপর আসল staff account দিয়ে login টেস্ট:
 

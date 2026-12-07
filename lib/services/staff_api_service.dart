@@ -138,9 +138,48 @@ class StaffApiService {
     });
   }
 
+  /// Masked click-to-call: the backend rings the staff member's own phone
+  /// first and bridges to the guardian (Issabel bridge, same as the teacher
+  /// call). The guardian number is never sent to the app.
+  Future<Response> callLead(int id) {
+    return _dio.post(ApiConfig.staffLeadCall(id));
+  }
+
+  /// Approve the tuition from the lead's View Details. The server sets the
+  /// lead status to Available.
+  Future<Response> approveLead(int id) {
+    return _dio.post(ApiConfig.staffLeadApprove(id));
+  }
+
+  /// Assign a teacher to a tuition. The server creates the assignment AND
+  /// sets the lead status to Booked automatically — staff never set Booked
+  /// by hand.
+  Future<Response> createAssignment({
+    required int tuitionId,
+    required int teacherId,
+  }) {
+    return _dio.post(ApiConfig.staffAssignments, data: {
+      'tuition_id': tuitionId,
+      'teacher_id': teacherId,
+    });
+  }
+
+  Future<Response> getAssignmentDetail(int id) =>
+      _dio.get(ApiConfig.staffAssignmentDetail(id));
+
   Future<Response> getAssignments() => _dio.get(ApiConfig.staffAssignments);
 
   Future<Response> getTuitions() => _dio.get(ApiConfig.staffTuitions);
 
   Future<Response> getTeachers() => _dio.get(ApiConfig.staffTeachers);
+
+  /// Staff's own call history (with a recording URL when one exists).
+  Future<Response> getCallLogs() => _dio.get(ApiConfig.staffCallLogs);
+
+  /// Scheduled demo/visit verifications for the staff member's leads.
+  Future<Response> getDemos() => _dio.get(ApiConfig.staffDemos);
+
+  /// Guardian tutor requests waiting for a staff member to act on.
+  Future<Response> getGuardianRequests() =>
+      _dio.get(ApiConfig.staffGuardianRequests);
 }

@@ -42,9 +42,20 @@ class ApiConfig {
   static String staffLeadDetail(int id) => '/staff/leads/$id';
   static String staffLeadStatus(int id) => '/staff/leads/$id/status';
   static String staffLeadCallNote(int id) => '/staff/leads/$id/call-note';
+  // Masked click-to-call for staff: backend bridges the staff member's own
+  // phone to the guardian via Issabel (same PBX bridge as the teacher call).
+  // Returns a log_id the staff member can attach a note to.
+  static String staffLeadCall(int id) => '/staff/leads/$id/call';
+  // Tuition approval from the lead's View Details (web task #5): approving
+  // sets the lead status to Available on the server.
+  static String staffLeadApprove(int id) => '/staff/leads/$id/approve';
   static const String staffAssignments = '/staff/assignments';
+  static String staffAssignmentDetail(int id) => '/staff/assignments/$id';
   static const String staffTuitions = '/staff/tuitions';
   static const String staffTeachers = '/staff/teachers';
+  static const String staffCallLogs = '/staff/call-logs';
+  static const String staffDemos = '/staff/demos';
+  static const String staffGuardianRequests = '/staff/guardian-requests';
   // Masked click-to-call: backend originates the call via Issabel (Asterisk).
   // The guardian number never comes to the app — the teacher only triggers a
   // call and their own phone rings, then gets bridged to the guardian.

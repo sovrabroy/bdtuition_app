@@ -49,4 +49,22 @@ return [
     | — do NOT guess, and do NOT store a new password here.
     */
     'allow_legacy_md5' => env('STAFF_ALLOW_LEGACY_MD5', false),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Issabel click-to-call (staff "Call Guardian")
+    |--------------------------------------------------------------------------
+    |
+    | The staff call endpoint bridges the staff member's own phone to the
+    | guardian via the PBX call.php (bridge mode, same as the teacher call
+    | in backend_snippets/SETUP_click_to_call.md). Set these in .env:
+    |
+    |     PBX_CALL_URL=https://144.79.218.25/call.php
+    |     PBX_CALL_SECRET=<the shared secret from the PBX call.php>
+    |
+    | No secret is stored here — if PBX_CALL_SECRET is empty the call
+    | endpoint refuses with a clear 503 and the app shows that message.
+    */
+    'pbx_url' => env('PBX_CALL_URL', ''),
+    'pbx_secret' => env('PBX_CALL_SECRET', ''),
 ];

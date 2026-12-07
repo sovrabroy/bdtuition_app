@@ -16,12 +16,18 @@ class StaffProvider with ChangeNotifier {
   List<dynamic> _assignments = [];
   List<dynamic> _tuitions = [];
   List<dynamic> _teachers = [];
+  List<dynamic> _callLogs = [];
+  List<dynamic> _demos = [];
+  List<dynamic> _guardianRequests = [];
   bool _isLoading = false;
   bool _dashboardLoading = false;
   bool _leadsLoading = false;
   bool _assignmentsLoading = false;
   bool _tuitionsLoading = false;
   bool _teachersLoading = false;
+  bool _callLogsLoading = false;
+  bool _demosLoading = false;
+  bool _guardianRequestsLoading = false;
   String? _error;
   bool _isInitialized = false;
 
@@ -31,12 +37,18 @@ class StaffProvider with ChangeNotifier {
   List<dynamic> get assignments => _assignments;
   List<dynamic> get tuitions => _tuitions;
   List<dynamic> get teachers => _teachers;
+  List<dynamic> get callLogs => _callLogs;
+  List<dynamic> get demos => _demos;
+  List<dynamic> get guardianRequests => _guardianRequests;
   bool get isLoading => _isLoading;
   bool get dashboardLoading => _dashboardLoading;
   bool get leadsLoading => _leadsLoading;
   bool get assignmentsLoading => _assignmentsLoading;
   bool get tuitionsLoading => _tuitionsLoading;
   bool get teachersLoading => _teachersLoading;
+  bool get callLogsLoading => _callLogsLoading;
+  bool get demosLoading => _demosLoading;
+  bool get guardianRequestsLoading => _guardianRequestsLoading;
   String? get error => _error;
   bool get isLoggedIn => _api.isLoggedIn && _staff != null;
   bool get isInitialized => _isInitialized;
@@ -164,6 +176,121 @@ class StaffProvider with ChangeNotifier {
     }
   }
 
+  /// Masked click-to-call to the lead's guardian. Returns the API result
+  /// (success + log_id when the bridge was started).
+  Future<Map<String, dynamic>> callLead(int id) async {
+    try {
+      final res = await _api.callLead(id);
+      return Map<String, dynamic>.from(res.data as Map);
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Approve the tuition from the lead's View Details. The server sets the
+  /// lead status to Available.
+  Future<Map<String, dynamic>> approveLead(int id) async {
+    try {
+      final res = await _api.approveLead(id);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) await loadLeads();
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Assign a teacher to a tuition. The server creates the assignment and
+  /// sets the lead status to Booked automatically.
+  Future<Map<String, dynamic>> assignTeacher({
+    required int tuitionId,
+    required int teacherId,
+  }) async {
+    try {
+      final res = await _api.createAssignment(
+          tuitionId: tuitionId, teacherId: teacherId);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) {
+        await loadLeads();
+        await loadAssignments();
+      }
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> getAssignmentDetail(int id) async {
+    try {
+      final res = await _api.getAssignmentDetail(id);
+      return Map<String, dynamic>.from(res.data as Map);
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<void> loadCallLogs() async {
+    _callLogsLoading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final res = await _api.getCallLogs();
+      final data = res.data;
+      if (data is Map && data['success'] == true) {
+        _callLogs = (data['call_logs'] as List?) ??
+            (data['data'] as List?) ??
+            [];
+      } else if (data is Map) {
+        _error = data['message']?.toString();
+      }
+    } catch (e) {
+      _error = _errorMessage(e);
+    }
+    _callLogsLoading = false;
+    notifyListeners();
+  }
+
+  Future<void> loadDemos() async {
+    _demosLoading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final res = await _api.getDemos();
+      final data = res.data;
+      if (data is Map && data['success'] == true) {
+        _demos =
+            (data['demos'] as List?) ?? (data['data'] as List?) ?? [];
+      } else if (data is Map) {
+        _error = data['message']?.toString();
+      }
+    } catch (e) {
+      _error = _errorMessage(e);
+    }
+    _demosLoading = false;
+    notifyListeners();
+  }
+
+  Future<void> loadGuardianRequests() async {
+    _guardianRequestsLoading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final res = await _api.getGuardianRequests();
+      final data = res.data;
+      if (data is Map && data['success'] == true) {
+        _guardianRequests = (data['requests'] as List?) ??
+            (data['data'] as List?) ??
+            [];
+      } else if (data is Map) {
+        _error = data['message']?.toString();
+      }
+    } catch (e) {
+      _error = _errorMessage(e);
+    }
+    _guardianRequestsLoading = false;
+    notifyListeners();
+  }
+
   Future<void> loadAssignments() async {
     _assignmentsLoading = true;
     _error = null;
@@ -253,6 +380,9 @@ class StaffProvider with ChangeNotifier {
     _assignments = [];
     _tuitions = [];
     _teachers = [];
+    _callLogs = [];
+    _demos = [];
+    _guardianRequests = [];
     _dashboard = {};
     notifyListeners();
   }

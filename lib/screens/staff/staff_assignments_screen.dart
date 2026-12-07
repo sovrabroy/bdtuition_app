@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
 import '../../widgets/premium.dart';
+import 'staff_assignment_detail_screen.dart';
 
 /// Staff assignments list: which teacher is assigned to which tuition,
 /// from the live staff API. Read-only here — assignments are made from the
@@ -79,9 +80,25 @@ class _StaffAssignmentsScreenState extends State<StaffAssignmentsScreen> {
             '')
         .toString();
     final status = (m['status'] ?? '').toString();
+    final id = m['id'];
+    final cancelPending = status.toLowerCase().contains('cancellation pending') ||
+        status.toLowerCase().contains('cancel_pending') ||
+        (m['cancellation_pending'] == true);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: PremiumCard(
+        onTap: id == null
+            ? null
+            : () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => StaffAssignmentDetailScreen(
+                      assignmentId:
+                          id is int ? id : int.tryParse('$id') ?? 0,
+                      title: code.isEmpty ? teacherName : code,
+                    ),
+                  ),
+                ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -110,6 +127,12 @@ class _StaffAssignmentsScreenState extends State<StaffAssignmentsScreen> {
                   ),
               ],
             ),
+            // Cancellation Pending badge next to the comment too — the
+            // web panel used to show it only in the status cell.
+            if (cancelPending) ...[
+              const SizedBox(height: 6),
+              const Pill('Cancellation Pending', tone: PillTone.warning),
+            ],
             const SizedBox(height: 6),
             _row(Icons.person_outline, 'Teacher: $teacherName'),
             if (tuition != null && tuition['subjects'] != null)

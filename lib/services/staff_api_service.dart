@@ -1,0 +1,146 @@
+import 'package:dio/dio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../config/api_config.dart';
+import 'net/dio_interceptors.dart';
+
+/// Network layer for the staff side.
+///
+/// Mirrors [GuardianApiService] exactly so behaviour is predictable: the
+/// staff token lives under its own SharedPreferences key
+/// ('staff_auth_token') and never clashes with a teacher or guardian
+/// session on the same phone. Talks to the same host
+/// (panel.bdtuition.com) where the staff endpoints live (see
+/// staff_backend/).
+///
+/// IMPORTANT: the staff backend is NOT deployed yet — POST /staff/login
+/// currently returns 404. Until it is deployed every call fails with a
+/// friendly API error; the app never fakes a staff login or fake leads.
+class StaffApiService {
+  static final StaffApiService _instance = StaffApiService._internal();
+  factory StaffApiService() => _instance;
+  StaffApiService._internal();
+
+  static const _tokenKey = 'staff_auth_token';
+
+  /// Optional app-wide hook fired on a 401 from the staff API (session
+  /// expired). Kept as a plain callback so the service stays UI-agnostic.
+  static void Function()? onUnauthorized;
+
+  Dio? _dioInstance;
+  bool _initialised = false;
+  String? _token;
+
+  /// Lazily-built HTTP client — safe even if [init] was never called first.
+  Dio get _dio {
+    if (!_initialised) init();
+    return _dioInstance!;
+  }
+
+  /// Builds the Dio client + interceptors. Idempotent (safe to call twice).
+  void init() {
+    if (_initialised) return;
+    _initialised = true;
+
+    final dio = Dio(BaseOptions(
+      baseUrl: ApiConfig.baseUrl,
+      connectTimeout: const Duration(seconds: 30),
+      receiveTimeout: const Duration(seconds: 30),
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      },
+    ));
+
+    dio.interceptors.add(InterceptorsWrapper(
+      onRequest: (options, handler) {
+        if (_token != null) {
+          options.headers['Authorization'] = 'Bearer $_token';
+        }
+        return handler.next(options);
+      },
+      onError: (error, handler) {
+        if (error.response?.statusCode == 401) {
+          clearToken();
+          onUnauthorized?.call();
+        }
+        return handler.next(error);
+      },
+    ));
+
+    dio.interceptors.add(RetryInterceptor(dio));
+    dio.interceptors.add(AppLogInterceptor());
+
+    _dioInstance = dio;
+  }
+
+  Future<void> loadToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    _token = prefs.getString(_tokenKey);
+  }
+
+  Future<void> setToken(String token) async {
+    _token = token;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_tokenKey, token);
+  }
+
+  Future<void> clearToken() async {
+    _token = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_tokenKey);
+    await prefs.remove('staff_data');
+  }
+
+  bool get isLoggedIn => _token != null;
+  String? get token => _token;
+
+  // ==================== AUTH ====================
+
+  Future<Response> login(String login, String password) {
+    return _dio.post(ApiConfig.staffLogin, data: {
+      'login': login,
+      'password': password,
+    });
+  }
+
+  Future<Response> logout() => _dio.post(ApiConfig.staffLogout);
+
+  Future<Response> getProfile() => _dio.get(ApiConfig.staffProfile);
+
+  // ==================== DATA ====================
+
+  Future<Response> getDashboard() => _dio.get(ApiConfig.staffDashboard);
+
+  Future<Response> getLeads({String? status, String? search}) {
+    return _dio.get(ApiConfig.staffLeads, queryParameters: {
+      if (status != null && status.isNotEmpty) 'status': status,
+      if (search != null && search.isNotEmpty) 'search': search,
+    });
+  }
+
+  Future<Response> getLeadDetail(int id) =>
+      _dio.get(ApiConfig.staffLeadDetail(id));
+
+  /// Change a lead's status. Only via this API call — the app never edits
+  /// status locally. NOTE: the backend refuses `booked` / `cancelled`
+  /// here on purpose: Booked is set automatically when a teacher is
+  /// assigned, Cancelled only on admin cancel approval.
+  Future<Response> updateLeadStatus(int id, String status) {
+    return _dio.post(ApiConfig.staffLeadStatus(id), data: {
+      'status': status,
+    });
+  }
+
+  /// Save a call note against a lead (what the guardian said, callback time).
+  Future<Response> saveCallNote(int id, String note) {
+    return _dio.post(ApiConfig.staffLeadCallNote(id), data: {
+      'note': note,
+    });
+  }
+
+  Future<Response> getAssignments() => _dio.get(ApiConfig.staffAssignments);
+
+  Future<Response> getTuitions() => _dio.get(ApiConfig.staffTuitions);
+
+  Future<Response> getTeachers() => _dio.get(ApiConfig.staffTeachers);
+}

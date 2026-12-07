@@ -8,6 +8,7 @@ import 'providers/tuition_provider.dart';
 import 'providers/teacher_provider.dart';
 import 'providers/demo_provider.dart';
 import 'providers/guardian_provider.dart';
+import 'providers/staff_provider.dart';
 import 'providers/favorites_provider.dart';
 import 'services/push_service.dart';
 import 'services/activity_service.dart';
@@ -88,6 +89,7 @@ class _BDTuitionAppState extends State<BDTuitionApp>
         ChangeNotifierProvider(create: (_) => TeacherProvider()),
         ChangeNotifierProvider(create: (_) => DemoProvider()),
         ChangeNotifierProvider(create: (_) => GuardianProvider()),
+        ChangeNotifierProvider(create: (_) => StaffProvider()),
         ChangeNotifierProvider(create: (_) => FavoritesProvider()..load()),
       ],
       child: MaterialApp(

@@ -1,0 +1,32 @@
+<?php
+/*
+|--------------------------------------------------------------------------
+| STAFF ROUTES (standalone include)
+|--------------------------------------------------------------------------
+| This whole file is included from routes/api.php with one line:
+|
+|     require __DIR__.'/staff_api.php';
+|
+| Fully-qualified class names are used, so NO `use` imports are needed
+| in api.php. Nothing in your existing api.php is touched.
+*/
+
+use Illuminate\Support\Facades\Route;
+
+// Staff: public auth (no token needed)
+Route::post('/staff/login', [\App\Http\Controllers\Api\StaffAuthController::class, 'login']);
+
+// Staff: authenticated (Sanctum token required)
+Route::middleware('auth:sanctum')->group(function () {
+    Route::post('/staff/logout',  [\App\Http\Controllers\Api\StaffAuthController::class, 'logout']);
+    Route::get('/staff/profile',  [\App\Http\Controllers\Api\StaffAuthController::class, 'profile']);
+
+    Route::get('/staff/dashboard',  [\App\Http\Controllers\Api\StaffController::class, 'dashboard']);
+    Route::get('/staff/leads',      [\App\Http\Controllers\Api\StaffController::class, 'leads']);
+    Route::get('/staff/leads/{id}', [\App\Http\Controllers\Api\StaffController::class, 'leadDetail']);
+    Route::post('/staff/leads/{id}/status',    [\App\Http\Controllers\Api\StaffController::class, 'updateLeadStatus']);
+    Route::post('/staff/leads/{id}/call-note', [\App\Http\Controllers\Api\StaffController::class, 'saveCallNote']);
+    Route::get('/staff/assignments', [\App\Http\Controllers\Api\StaffController::class, 'assignments']);
+    Route::get('/staff/tuitions',    [\App\Http\Controllers\Api\StaffController::class, 'tuitions']);
+    Route::get('/staff/teachers',    [\App\Http\Controllers\Api\StaffController::class, 'teachers']);
+});

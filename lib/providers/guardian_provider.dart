@@ -12,15 +12,23 @@ class GuardianProvider with ChangeNotifier {
 
   Map<String, dynamic>? _guardian;
   List<dynamic> _teachers = [];
+  List<dynamic> _requests = [];
+  List<dynamic> _reviews = [];
   bool _isLoading = false;
   bool _teachersLoading = false;
+  bool _requestsLoading = false;
+  bool _reviewsLoading = false;
   String? _error;
   bool _isInitialized = false;
 
   Map<String, dynamic>? get guardian => _guardian;
   List<dynamic> get teachers => _teachers;
+  List<dynamic> get requests => _requests;
+  List<dynamic> get reviews => _reviews;
   bool get isLoading => _isLoading;
   bool get teachersLoading => _teachersLoading;
+  bool get requestsLoading => _requestsLoading;
+  bool get reviewsLoading => _reviewsLoading;
   String? get error => _error;
   bool get isLoggedIn => _api.isLoggedIn && _guardian != null;
   bool get isInitialized => _isInitialized;
@@ -35,6 +43,8 @@ class GuardianProvider with ChangeNotifier {
     if (_guardian == null) return;
     _guardian = null;
     _teachers = [];
+    _requests = [];
+    _reviews = [];
     notifyListeners();
   }
 
@@ -108,6 +118,64 @@ class GuardianProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  /// My tutor requests (GET /guardian/requests). Empty list is a real,
+  /// honest state — never filled with mock data.
+  Future<void> getMyRequests() async {
+    _requestsLoading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final res = await _api.getMyRequests();
+      final data = res.data;
+      if (data is Map && data['success'] == true) {
+        _requests = (data['requests'] as List?) ?? [];
+      } else if (data is Map) {
+        _error = data['message']?.toString();
+      }
+    } catch (e) {
+      _error = _errorMessage(e);
+    }
+    _requestsLoading = false;
+    notifyListeners();
+  }
+
+  /// Reviews I have left (GET /guardian/reviews).
+  Future<void> getMyReviews() async {
+    _reviewsLoading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final res = await _api.getMyReviews();
+      final data = res.data;
+      if (data is Map && data['success'] == true) {
+        _reviews = (data['reviews'] as List?) ?? [];
+      } else if (data is Map) {
+        _error = data['message']?.toString();
+      }
+    } catch (e) {
+      _error = _errorMessage(e);
+    }
+    _reviewsLoading = false;
+    notifyListeners();
+  }
+
+  /// Refresh my profile from the server (GET /guardian/profile).
+  Future<void> loadProfile() async {
+    try {
+      final res = await _api.getProfile();
+      final data = res.data;
+      if (data is Map && data['success'] == true && data['guardian'] != null) {
+        _guardian = Map<String, dynamic>.from(data['guardian'] as Map);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('guardian_data', json.encode(_guardian));
+        notifyListeners();
+      }
+    } catch (e) {
+      _error = _errorMessage(e);
+      notifyListeners();
+    }
+  }
+
   Future<Map<String, dynamic>> applyForTutor(Map<String, dynamic> form) async {
     try {
       final res = await _api.applyForTutor(form);
@@ -133,6 +201,8 @@ class GuardianProvider with ChangeNotifier {
     await _api.clearToken();
     _guardian = null;
     _teachers = [];
+    _requests = [];
+    _reviews = [];
     notifyListeners();
   }
 

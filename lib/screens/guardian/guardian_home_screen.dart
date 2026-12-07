@@ -7,6 +7,8 @@ import '../../widgets/premium.dart';
 import '../auth/welcome_screen.dart';
 import 'guardian_apply_screen.dart';
 import 'guardian_review_screen.dart';
+import 'guardian_requests_screen.dart';
+import 'guardian_profile_screen.dart';
 
 /// Guardian panel home. Shows the teacher(s) assigned to this guardian, pulled
 /// from the live API (matched by the guardian's phone against the tuition's
@@ -20,6 +22,8 @@ class GuardianHomeScreen extends StatefulWidget {
 }
 
 class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
+  int _currentIndex = 0;
+
   @override
   void initState() {
     super.initState();
@@ -61,9 +65,10 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    const titles = ['Guardian Panel', 'My Requests & Reviews', 'My Profile'];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Guardian Panel'),
+        title: Text(titles[_currentIndex]),
         actions: [
           IconButton(
             icon: const Icon(Icons.logout),
@@ -71,15 +76,42 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const GuardianApplyScreen()),
-        ),
-        icon: const Icon(Icons.add),
-        label: const Text('Apply for Tutor'),
+      floatingActionButton: _currentIndex == 0
+          ? FloatingActionButton.extended(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const GuardianApplyScreen()),
+              ),
+              icon: const Icon(Icons.add),
+              label: const Text('Apply for Tutor'),
+            )
+          : null,
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _currentIndex,
+        onTap: (i) => setState(() => _currentIndex = i),
+        type: BottomNavigationBarType.fixed,
+        selectedItemColor: AppTheme.forest,
+        unselectedItemColor: AppTheme.muted,
+        items: const [
+          BottomNavigationBarItem(
+              icon: Icon(Icons.home_outlined), label: 'Home'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.assignment_outlined), label: 'Requests'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.person_outline), label: 'Profile'),
+        ],
       ),
-      body: Consumer<GuardianProvider>(
+      body: _currentIndex == 0
+          ? _homeTab()
+          : _currentIndex == 1
+              ? const GuardianRequestsScreen()
+              : const GuardianProfileScreen(),
+    );
+  }
+
+  Widget _homeTab() {
+    return Consumer<GuardianProvider>(
         builder: (context, guardian, _) {
           return RefreshIndicator(
             onRefresh: guardian.loadMyTeachers,
@@ -106,8 +138,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
             ),
           );
         },
-      ),
-    );
+      );
   }
 
   Widget _greeting(GuardianProvider guardian) {

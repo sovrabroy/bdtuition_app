@@ -30,6 +30,21 @@ class ApiConfig {
 
   // Guardians
   static const String guardians = '/guardians';
+
+  // Staff (panel.bdtuition.com) — backend in staff_backend/; NOT deployed yet
+  // (POST /staff/login currently 404). Until it is deployed the app surfaces
+  // the API error honestly and never fakes a staff login.
+  static const String staffLogin = '/staff/login';
+  static const String staffLogout = '/staff/logout';
+  static const String staffProfile = '/staff/profile';
+  static const String staffDashboard = '/staff/dashboard';
+  static const String staffLeads = '/staff/leads';
+  static String staffLeadDetail(int id) => '/staff/leads/$id';
+  static String staffLeadStatus(int id) => '/staff/leads/$id/status';
+  static String staffLeadCallNote(int id) => '/staff/leads/$id/call-note';
+  static const String staffAssignments = '/staff/assignments';
+  static const String staffTuitions = '/staff/tuitions';
+  static const String staffTeachers = '/staff/teachers';
   // Masked click-to-call: backend originates the call via Issabel (Asterisk).
   // The guardian number never comes to the app — the teacher only triggers a
   // call and their own phone rings, then gets bridged to the guardian.

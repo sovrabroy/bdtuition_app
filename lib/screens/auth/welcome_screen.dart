@@ -7,6 +7,7 @@ import '../tuitions/public_tuitions_screen.dart';
 import 'login_screen.dart';
 import 'register_screen.dart';
 import '../guardian/guardian_login_screen.dart';
+import '../staff/staff_login_screen.dart';
 
 /// First screen a logged-out user sees.
 ///
@@ -114,6 +115,13 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                     title: 'Become a Tutor',
                     subtitle: 'Apply and get matched with students',
                     onTap: () => _go(const RegisterScreen()),
+                  ),
+                  const SizedBox(height: AppTheme.gapMd),
+                  _RoleTile(
+                    icon: Icons.headset_mic_rounded,
+                    title: 'Staff Login',
+                    subtitle: 'Work leads and call guardians',
+                    onTap: () => _go(const StaffLoginScreen()),
                   ),
                   const SizedBox(height: AppTheme.gapXl),
 

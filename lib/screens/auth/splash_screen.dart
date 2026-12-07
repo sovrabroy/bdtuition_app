@@ -3,8 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/guardian_provider.dart';
+import '../../providers/staff_provider.dart';
 import 'welcome_screen.dart';
 import '../dashboard/home_screen.dart';
+import '../guardian/guardian_home_screen.dart';
+import '../staff/staff_home_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -20,25 +24,39 @@ class _SplashScreenState extends State<SplashScreen> {
     _checkAuth();
   }
 
+  /// Role-aware session restore. Each role keeps its own token, so more
+  /// than one session can exist on the same phone; the priority is
+  /// teacher -> guardian -> staff (the order the panels were built in).
+  /// A logged-in guardian or staff member is taken straight to their own
+  /// panel instead of being dropped back at Welcome.
   Future<void> _checkAuth() async {
     final auth = Provider.of<AuthProvider>(context, listen: false);
-    await auth.initialize();
+    final guardian = Provider.of<GuardianProvider>(context, listen: false);
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    await Future.wait([
+      auth.initialize(),
+      guardian.initialize(),
+      staff.initialize(),
+    ]);
 
     await Future.delayed(const Duration(seconds: 2));
 
     if (!mounted) return;
 
+    Widget next;
     if (auth.isLoggedIn) {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const HomeScreen()),
-      );
+      next = const HomeScreen();
+    } else if (guardian.isLoggedIn) {
+      next = const GuardianHomeScreen();
+    } else if (staff.isLoggedIn) {
+      next = const StaffHomeScreen();
     } else {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const WelcomeScreen()),
-      );
+      next = const WelcomeScreen();
     }
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => next),
+    );
   }
 
   @override
@@ -83,7 +101,7 @@ class _SplashScreenState extends State<SplashScreen> {
               ),
               const SizedBox(height: 16),
               const Text(
-                'TEACHER PANEL',
+                'BDTUITION',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,

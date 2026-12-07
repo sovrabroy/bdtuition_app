@@ -24,6 +24,19 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   List<dynamic> _demos = [];
   List<dynamic> _checkIns = [];
   List<dynamic> _guardianRequests = [];
+  // ---- My Tuition (call panel) ----
+  List<dynamic> _myTuitions = [];
+  List<dynamic> _myTuitionFolders = [];
+  bool _myTuitionsLoading = false;
+  bool? _myTuitionLinked; // null until the first list response arrives
+  String _myTuitionSearch = '';
+  String _myTuitionStatus = '';
+  String _myTuitionFolder = 'all';
+  int _myTuitionPage = 1;
+  int _myTuitionTotalPages = 1;
+  int _myTuitionTotal = 0;
+  int _myTuitionTotalAll = 0;
+  int _myTuitionNoFolder = 0;
   bool _isLoading = false;
   bool _dashboardLoading = false;
   bool _leadsLoading = false;
@@ -49,6 +62,18 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   List<dynamic> get demos => _demos;
   List<dynamic> get checkIns => _checkIns;
   List<dynamic> get guardianRequests => _guardianRequests;
+  List<dynamic> get myTuitions => _myTuitions;
+  List<dynamic> get myTuitionFolders => _myTuitionFolders;
+  bool get myTuitionsLoading => _myTuitionsLoading;
+  bool? get myTuitionLinked => _myTuitionLinked;
+  String get myTuitionSearch => _myTuitionSearch;
+  String get myTuitionStatus => _myTuitionStatus;
+  String get myTuitionFolder => _myTuitionFolder;
+  int get myTuitionPage => _myTuitionPage;
+  int get myTuitionTotalPages => _myTuitionTotalPages;
+  int get myTuitionTotal => _myTuitionTotal;
+  int get myTuitionTotalAll => _myTuitionTotalAll;
+  int get myTuitionNoFolder => _myTuitionNoFolder;
   bool get isLoading => _isLoading;
   bool get dashboardLoading => _dashboardLoading;
   bool get leadsLoading => _leadsLoading;
@@ -92,6 +117,9 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     _staff = null;
     _leads = [];
     _callLeads = [];
+    _myTuitions = [];
+    _myTuitionFolders = [];
+    _myTuitionLinked = null;
     notifyListeners();
   }
 
@@ -125,6 +153,222 @@ class StaffProvider with ChangeNotifier implements ChatSource {
       _error = _errorMessage(e);
       _setLoading(false);
       return false;
+    }
+  }
+
+  // ==================== MY TUITION ====================
+  // Admin-transferred tuitions for THIS staff member only. Flow:
+  // Call -> Approve -> Assign Teacher. The backend enforces the order
+  // with 422s; the UI disables Approve until has_called and Assign
+  // until approved, and shows the backend message on failure.
+
+  int _asInt(dynamic v, [int fallback = 0]) {
+    if (v is num) return v.toInt();
+    return int.tryParse('$v') ?? fallback;
+  }
+
+  Future<void> loadMyTuitions({
+    String? search,
+    String? status,
+    String? folder,
+    int? page,
+  }) async {
+    _myTuitionsLoading = true;
+    _error = null;
+    if (search != null) _myTuitionSearch = search;
+    if (status != null) _myTuitionStatus = status;
+    if (folder != null) _myTuitionFolder = folder;
+    _myTuitionPage = page ?? 1;
+    notifyListeners();
+    try {
+      final res = await _api.getMyTuitions(
+        search: _myTuitionSearch.isEmpty ? null : _myTuitionSearch,
+        status: _myTuitionStatus.isEmpty ? null : _myTuitionStatus,
+        folder: _myTuitionFolder,
+        page: _myTuitionPage,
+      );
+      final data = res.data;
+      if (data is Map && data['success'] == true) {
+        _myTuitions = maskPhoneFieldsInList(
+            (data['my_tuitions'] as List?) ?? (data['data'] as List?) ?? []);
+        _myTuitionFolders =
+            (data['folders'] as List?) ?? _myTuitionFolders;
+        _myTuitionTotal = _asInt(data['total'], _myTuitions.length);
+        _myTuitionTotalAll = _asInt(data['total_all'], _myTuitionTotal);
+        _myTuitionNoFolder = _asInt(data['no_folder']);
+        _myTuitionPage = _asInt(data['page'], _myTuitionPage);
+        _myTuitionTotalPages = _asInt(data['total_pages'], 1);
+        if (_myTuitionTotalPages < 1) _myTuitionTotalPages = 1;
+        final linked = data['linked_call_staff'];
+        if (linked is bool) _myTuitionLinked = linked;
+        _error = null;
+      } else if (data is Map) {
+        _error = data['message']?.toString();
+      }
+    } catch (e) {
+      _error = _errorMessage(e);
+    }
+    _myTuitionsLoading = false;
+    notifyListeners();
+  }
+
+  Future<void> loadMyTuitionFolders() async {
+    try {
+      final res = await _api.getMyTuitionFolders();
+      final data = res.data;
+      if (data is Map && data['success'] == true) {
+        _myTuitionFolders = (data['folders'] as List?) ?? [];
+        _myTuitionTotalAll = _asInt(data['total_all'], _myTuitionTotalAll);
+        _myTuitionNoFolder = _asInt(data['no_folder'], _myTuitionNoFolder);
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>> getMyTuitionDetail(int id) async {
+    try {
+      final res = await _api.getMyTuitionDetail(id);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      final t = data['tuition'];
+      if (t is Map) {
+        data['tuition'] =
+            maskPhoneFieldsInMap(Map<String, dynamic>.from(t));
+      }
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> callMyTuition(int id) async {
+    try {
+      final res = await _api.callMyTuition(id);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) await loadMyTuitions(page: _myTuitionPage);
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> updateMyTuitionStatus(int id, String status,
+      {String? note}) async {
+    try {
+      final res = await _api.updateMyTuitionStatus(id, status, note: note);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) await loadMyTuitions(page: _myTuitionPage);
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> approveMyTuition(int id) async {
+    try {
+      final res = await _api.approveMyTuition(id);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) await loadMyTuitions(page: _myTuitionPage);
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> assignTeacherToMyTuition({
+    required int tuitionId,
+    required int teacherId,
+  }) async {
+    try {
+      final res = await _api.assignTeacherToMyTuition(
+          tuitionId: tuitionId, teacherId: teacherId);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) {
+        await loadMyTuitions(page: _myTuitionPage);
+        await loadAssignments();
+      }
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> addMyTuitionNote(int id, String note,
+      {String? color}) async {
+    try {
+      final res = await _api.addMyTuitionNote(id, note, color: color);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) await loadMyTuitions(page: _myTuitionPage);
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> cancelRequestMyTuition(
+      int id, String reason) async {
+    try {
+      final res = await _api.cancelRequestMyTuition(id, reason);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) await loadMyTuitions(page: _myTuitionPage);
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> updateMyTuition(
+      int id, Map<String, dynamic> data) async {
+    try {
+      final clean = Map<String, dynamic>.from(data)
+        ..removeWhere((k, v) => v == null);
+      final res = await _api.updateMyTuition(id, clean);
+      final result = Map<String, dynamic>.from(res.data as Map);
+      if (result['success'] == true) {
+        await loadMyTuitions(page: _myTuitionPage);
+      }
+      return result;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> addMyTuitionFolder(String name) async {
+    try {
+      final res = await _api.addMyTuitionFolder(name);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) {
+        await loadMyTuitionFolders();
+        await loadMyTuitions(page: _myTuitionPage);
+      }
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> deleteMyTuitionFolder(int id) async {
+    try {
+      final res = await _api.deleteMyTuitionFolder(id);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) {
+        if (_myTuitionFolder == '$id') _myTuitionFolder = 'all';
+        await loadMyTuitionFolders();
+        await loadMyTuitions(page: _myTuitionPage);
+      }
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> moveMyTuition(int id, int folderId) async {
+    try {
+      final res = await _api.moveMyTuition(id, folderId);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) await loadMyTuitions(page: _myTuitionPage);
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
     }
   }
 
@@ -628,6 +872,9 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     _staff = null;
     _leads = [];
     _callLeads = [];
+    _myTuitions = [];
+    _myTuitionFolders = [];
+    _myTuitionLinked = null;
     _assignments = [];
     _tuitions = [];
     _teachers = [];

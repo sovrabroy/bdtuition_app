@@ -173,6 +173,98 @@ class StaffApiService {
 
   Future<Response> getTeachers() => _dio.get(ApiConfig.staffTeachers);
 
+  /// My Tuition (call.bdtuition.com "My Tuition"): tuitions transferred
+  /// to this staff member only. ?search= (serial/name/class/area),
+  /// ?status=, ?folder= (all | 0 = no folder | folder id), ?page=.
+  Future<Response> getMyTuitions({
+    String? search,
+    String? status,
+    String? folder,
+    int? page,
+  }) {
+    return _dio.get(ApiConfig.staffMyTuitions, queryParameters: {
+      if (search != null && search.isNotEmpty) 'search': search,
+      if (status != null && status.isNotEmpty) 'status': status,
+      if (folder != null && folder.isNotEmpty) 'folder': folder,
+      if (page != null && page > 1) 'page': page,
+    });
+  }
+
+  Future<Response> getMyTuitionDetail(int id) =>
+      _dio.get(ApiConfig.staffMyTuitionDetail(id));
+
+  /// Masked click-to-call for a My Tuition row (Issabel bridge — the
+  /// guardian number is never sent to the app). Flips has_called.
+  Future<Response> callMyTuition(int id) {
+    return _dio.post(ApiConfig.staffMyTuitionCall(id));
+  }
+
+  /// My Tuition status. Only the 7 website statuses are offered in the
+  /// UI; Booked/Cancelled are refused by the backend (422).
+  Future<Response> updateMyTuitionStatus(int id, String status,
+      {String? note}) {
+    return _dio.post(ApiConfig.staffMyTuitionStatus(id), data: {
+      'status': status,
+      if (note != null && note.isNotEmpty) 'note': note,
+    });
+  }
+
+  /// Approve a My Tuition row. Backend returns 422 when no call has
+  /// been logged yet — the UI also disables Approve until has_called.
+  Future<Response> approveMyTuition(int id) {
+    return _dio.post(ApiConfig.staffMyTuitionApprove(id));
+  }
+
+  /// Assign a teacher to an approved My Tuition row. Backend returns
+  /// 422 when not approved — the UI also disables Assign until approved.
+  Future<Response> assignTeacherToMyTuition({
+    required int tuitionId,
+    required int teacherId,
+  }) {
+    return _dio.post(
+        ApiConfig.staffMyTuitionAssignTeacher(tuitionId),
+        data: {'teacher_id': teacherId});
+  }
+
+  /// Add a coloured note to a My Tuition row (old notes are kept).
+  Future<Response> addMyTuitionNote(int id, String note,
+      {String? color}) {
+    return _dio.post(ApiConfig.staffMyTuitionNote(id), data: {
+      'note': note,
+      if (color != null && color.isNotEmpty) 'color': color,
+    });
+  }
+
+  /// Ask the admin to cancel a tuition (reason required). The row shows
+  /// "Cancel Pending" until the admin decides.
+  Future<Response> cancelRequestMyTuition(int id, String reason) {
+    return _dio.post(ApiConfig.staffMyTuitionCancelRequest(id),
+        data: {'reason': reason});
+  }
+
+  /// Edit a My Tuition row (class/medium/subject/days/time/duration/
+  /// gender/requirement/salary/area only — never status or phone).
+  Future<Response> updateMyTuition(int id, Map<String, dynamic> data) {
+    return _dio.put(ApiConfig.staffMyTuitionDetail(id), data: data);
+  }
+
+  Future<Response> getMyTuitionFolders() =>
+      _dio.get(ApiConfig.staffMyTuitionFolders);
+
+  Future<Response> addMyTuitionFolder(String name) {
+    return _dio.post(ApiConfig.staffMyTuitionFolders, data: {'name': name});
+  }
+
+  Future<Response> deleteMyTuitionFolder(int id) {
+    return _dio.delete(ApiConfig.staffMyTuitionFolderDetail(id));
+  }
+
+  /// Move a My Tuition row into a folder (0 = Folder chhara / no folder).
+  Future<Response> moveMyTuition(int id, int folderId) {
+    return _dio.post(ApiConfig.staffMyTuitionMove(id),
+        data: {'folder_id': folderId});
+  }
+
   /// Staff's own call history (with a recording URL when one exists).
   Future<Response> getCallLogs() => _dio.get(ApiConfig.staffCallLogs);
 

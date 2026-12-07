@@ -64,6 +64,25 @@ class ApiConfig {
   static const String staffCallLeads = '/staff/call-leads';
   static String staffCallLeadCall(int id) => '/staff/call-leads/$id/call';
   static const String staffTeachers = '/staff/teachers';
+  // My Tuition (call.bdtuition.com "My Tuition"): tuitions an admin
+  // transferred to this staff member ONLY. Flow: Call first -> Approve
+  // -> Assign Teacher. Staff never set Booked/Cancelled by hand.
+  static const String staffMyTuitions = '/staff/my-tuitions';
+  static String staffMyTuitionDetail(int id) => '/staff/my-tuitions/$id';
+  static String staffMyTuitionCall(int id) => '/staff/my-tuitions/$id/call';
+  static String staffMyTuitionStatus(int id) =>
+      '/staff/my-tuitions/$id/status';
+  static String staffMyTuitionApprove(int id) =>
+      '/staff/my-tuitions/$id/approve';
+  static String staffMyTuitionAssignTeacher(int id) =>
+      '/staff/my-tuitions/$id/assign-teacher';
+  static String staffMyTuitionNote(int id) => '/staff/my-tuitions/$id/note';
+  static String staffMyTuitionCancelRequest(int id) =>
+      '/staff/my-tuitions/$id/cancel-request';
+  static String staffMyTuitionMove(int id) => '/staff/my-tuitions/$id/move';
+  static const String staffMyTuitionFolders = '/staff/my-tuitions/folders';
+  static String staffMyTuitionFolderDetail(int id) =>
+      '/staff/my-tuitions/folders/$id';
   static const String staffCallLogs = '/staff/call-logs';
   static const String staffDemos = '/staff/demos';
   // Staff schedules a demo: POST /staff/demos (same path as the GET list).

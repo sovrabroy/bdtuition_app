@@ -4,6 +4,7 @@ import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
 import '../../widgets/premium.dart';
 import 'staff_leads_screen.dart';
+import 'staff_my_tuition_screen.dart';
 import 'staff_call_leads_screen.dart';
 import 'staff_assignments_screen.dart';
 import 'staff_tuitions_screen.dart';
@@ -44,6 +45,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
   @override
   Widget build(BuildContext context) {
     const titles = [
+      'My Tuition',
       'Staff Dashboard',
       'Call Leads',
       'Manage Assignments',
@@ -62,6 +64,8 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
         unselectedFontSize: 11,
         items: const [
           BottomNavigationBarItem(
+              icon: Icon(Icons.school_outlined), label: 'My Tuition'),
+          BottomNavigationBarItem(
               icon: Icon(Icons.dashboard_outlined), label: 'Dashboard'),
           BottomNavigationBarItem(
               icon: Icon(Icons.call_outlined), label: 'Call Leads'),
@@ -77,6 +81,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
       body: IndexedStack(
         index: _currentIndex,
         children: const [
+          StaffMyTuitionScreen(),
           _DashboardTab(),
           StaffLeadsScreen(),
           StaffAssignmentsScreen(),
@@ -187,8 +192,11 @@ class _DashboardTab extends StatelessWidget {
                     subtitle:
                         'call.bdtuition.com — leads, calling, call logs and demos.'),
                 const SizedBox(height: AppTheme.gapMd),
+                _quickAction(context, Icons.school_outlined, 'My Tuition',
+                    'Tuitions assigned to you — call, approve, assign', 0),
+                const SizedBox(height: 10),
                 _quickAction(context, Icons.call_outlined, 'Call Leads',
-                    'Call guardians and update lead status', 1),
+                    'Call guardians and update lead status', 2),
                 const SizedBox(height: 10),
                 // Real Call-DB leads (mohaqtzn_call.leads) — the call
                 // panel's own list, not the Manage tuitions above.
@@ -215,11 +223,11 @@ class _DashboardTab extends StatelessWidget {
                 const SizedBox(height: AppTheme.gapMd),
                 _quickAction(context, Icons.assignment_turned_in_outlined,
                     'Manage Assignments',
-                    'All assignments, with Cancellation Pending badges', 2),
+                    'All assignments, with Cancellation Pending badges', 3),
                 const SizedBox(height: 10),
                 _quickAction(context, Icons.school_outlined,
                     'Manage Tuitions',
-                    'Tuition list, details and approval', 3),
+                    'Tuition list, details and approval', 4),
                 const SizedBox(height: 10),
                 _quickAction(context, Icons.people_outline, 'Teachers',
                     'Teachers you can assign to a tuition', null,

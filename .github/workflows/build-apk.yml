@@ -12,6 +12,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Pin JDK 17: the runner's default JDK is Java 25, which Gradle 8.12
+      # cannot run on (the build failed in the configuration phase with the
+      # bare version "25.0.5.1"). Flutter 3.35.4 / AGP 8.9.1 expect JDK 17.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - uses: subosito/flutter-action@v2
         with:
           # Pinned to the SDK this code was verified against (analyze: 0 errors).

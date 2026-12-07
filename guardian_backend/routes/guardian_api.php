@@ -21,8 +21,10 @@ Route::post('/guardian/login',    [\App\Http\Controllers\Api\GuardianAuthControl
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/guardian/logout',   [\App\Http\Controllers\Api\GuardianAuthController::class, 'logout']);
     Route::get('/guardian/profile',   [\App\Http\Controllers\Api\GuardianAuthController::class, 'profile']);
+    Route::put('/guardian/profile',   [\App\Http\Controllers\Api\GuardianAuthController::class, 'updateProfile']);
 
     Route::get('/guardian/teachers',  [\App\Http\Controllers\Api\GuardianController::class, 'myTeachers']);
+    Route::get('/guardian/demos',     [\App\Http\Controllers\Api\GuardianController::class, 'myDemos']);
     Route::post('/guardian/apply',    [\App\Http\Controllers\Api\GuardianController::class, 'applyForTutor']);
     Route::get('/guardian/requests',  [\App\Http\Controllers\Api\GuardianController::class, 'myRequests']);
     Route::post('/guardian/review',   [\App\Http\Controllers\Api\GuardianController::class, 'submitReview']);

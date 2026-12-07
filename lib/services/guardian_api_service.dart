@@ -105,9 +105,20 @@ class GuardianApiService {
 
   Future<Response> getProfile() => _dio.get('/guardian/profile');
 
+  /// Update my profile (PUT /guardian/profile). Editable fields only:
+  /// name, email, city, area, address. Phone is NOT sent — it is
+  /// read-only (the account is linked to tuitions by phone).
+  Future<Response> updateProfile(Map<String, dynamic> data) {
+    return _dio.put('/guardian/profile', data: data);
+  }
+
   // ==================== DATA ====================
 
   Future<Response> getMyTeachers() => _dio.get('/guardian/teachers');
+
+  /// My demo classes / visits (GET /guardian/demos) — only demos for my
+  /// own tuitions, with OTP status and check-in history per demo.
+  Future<Response> getMyDemos() => _dio.get('/guardian/demos');
 
   Future<Response> applyForTutor(Map<String, dynamic> data) {
     return _dio.post('/guardian/apply', data: data);
@@ -120,4 +131,19 @@ class GuardianApiService {
   }
 
   Future<Response> getMyReviews() => _dio.get('/guardian/reviews');
+
+  /// Per-tuition chat (messaging_backend/): same endpoints as teacher/staff.
+  /// The server derives sender_type=guardian from this token.
+  Future<Response> getTuitionMessages(int tuitionId,
+      {int? afterId, int limit = 50}) {
+    final query = <String, dynamic>{'limit': limit};
+    if (afterId != null) query['after_id'] = afterId;
+    return _dio.get(ApiConfig.tuitionMessages(tuitionId),
+        queryParameters: query);
+  }
+
+  Future<Response> sendTuitionMessage(int tuitionId, String body) {
+    return _dio.post(ApiConfig.tuitionMessages(tuitionId),
+        data: {'body': body});
+  }
 }

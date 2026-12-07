@@ -6,8 +6,10 @@ import '../../widgets/premium.dart';
 import '../auth/welcome_screen.dart';
 
 /// Guardian profile: details from the guardian session (refreshed from the
-/// server on open), plus logout. No editing here — profile edits go through
-/// the office; the screen shows what the backend has on file.
+/// server on open), with in-app editing (PUT /guardian/profile) for name,
+/// email, city, area and address. The PHONE is read-only — the account is
+/// linked to tuitions by phone number, so phone changes go through the
+/// office.
 class GuardianProfileScreen extends StatefulWidget {
   const GuardianProfileScreen({super.key});
 
@@ -16,12 +18,70 @@ class GuardianProfileScreen extends StatefulWidget {
 }
 
 class _GuardianProfileScreenState extends State<GuardianProfileScreen> {
+  bool _editing = false;
+  bool _saving = false;
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _emailCtrl;
+  late final TextEditingController _cityCtrl;
+  late final TextEditingController _areaCtrl;
+  late final TextEditingController _addressCtrl;
+
   @override
   void initState() {
     super.initState();
+    _nameCtrl = TextEditingController();
+    _emailCtrl = TextEditingController();
+    _cityCtrl = TextEditingController();
+    _areaCtrl = TextEditingController();
+    _addressCtrl = TextEditingController();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Provider.of<GuardianProvider>(context, listen: false).loadProfile();
     });
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _emailCtrl.dispose();
+    _cityCtrl.dispose();
+    _areaCtrl.dispose();
+    _addressCtrl.dispose();
+    super.dispose();
+  }
+
+  void _startEditing(Map<String, dynamic> g) {
+    _nameCtrl.text = (g['name'] ?? '').toString();
+    _emailCtrl.text = (g['email'] ?? '').toString();
+    _cityCtrl.text = (g['city'] ?? '').toString();
+    _areaCtrl.text = (g['area'] ?? '').toString();
+    _addressCtrl.text = (g['address'] ?? '').toString();
+    setState(() => _editing = true);
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+    final provider = Provider.of<GuardianProvider>(context, listen: false);
+    final res = await provider.updateProfile({
+      'name': _nameCtrl.text.trim(),
+      'email': _emailCtrl.text.trim().isEmpty
+          ? null
+          : _emailCtrl.text.trim(),
+      'city': _cityCtrl.text.trim(),
+      'area': _areaCtrl.text.trim(),
+      'address': _addressCtrl.text.trim(),
+    });
+    if (!mounted) return;
+    setState(() => _saving = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text((res['message'] ?? 'Profile updated').toString()),
+      ),
+    );
+    if (res['success'] == true) {
+      setState(() => _editing = false);
+    }
   }
 
   Future<void> _logout() async {
@@ -106,20 +166,37 @@ class _GuardianProfileScreenState extends State<GuardianProfileScreen> {
                 ),
               ),
               const SizedBox(height: AppTheme.gapXl),
-              const SectionHeader(
-                  eyebrow: 'Account', title: 'My Details'),
-              const SizedBox(height: AppTheme.gapMd),
-              PremiumCard(
-                child: Column(
-                  children: [
-                    _row(Icons.phone_outlined, 'Phone', g['phone']),
-                    _row(Icons.email_outlined, 'Email', g['email']),
-                    _row(Icons.location_city_outlined, 'City', g['city']),
-                    _row(Icons.map_outlined, 'Area', g['area']),
-                    _row(Icons.place_outlined, 'Address', g['address']),
-                  ],
-                ),
+              Row(
+                children: [
+                  const Expanded(
+                    child: SectionHeader(
+                        eyebrow: 'Account', title: 'My Details'),
+                  ),
+                  if (!_editing)
+                    OutlinedButton.icon(
+                      onPressed: () => _startEditing(g),
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: const Text('Edit'),
+                      style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 40)),
+                    ),
+                ],
               ),
+              const SizedBox(height: AppTheme.gapMd),
+              if (_editing)
+                _editForm()
+              else
+                PremiumCard(
+                  child: Column(
+                    children: [
+                      _row(Icons.phone_outlined, 'Phone', g['phone']),
+                      _row(Icons.email_outlined, 'Email', g['email']),
+                      _row(Icons.location_city_outlined, 'City', g['city']),
+                      _row(Icons.map_outlined, 'Area', g['area']),
+                      _row(Icons.place_outlined, 'Address', g['address']),
+                    ],
+                  ),
+                ),
               const SizedBox(height: AppTheme.gapMd),
               if (guardian.error != null)
                 ErrorStateView(
@@ -135,7 +212,7 @@ class _GuardianProfileScreenState extends State<GuardianProfileScreen> {
               ),
               const SizedBox(height: 12),
               const Text(
-                'To change your phone number or address, please contact the BDTuition office — your account is linked to your phone number.',
+                'Your phone number cannot be changed here — your account is linked to your tuitions by phone. To change it, please contact the BDTuition office.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppTheme.slate, fontSize: 13),
               ),
@@ -143,6 +220,89 @@ class _GuardianProfileScreenState extends State<GuardianProfileScreen> {
           ),
         );
       },
+    );
+  }
+
+  Widget _editForm() {
+    return PremiumCard(
+      child: Form(
+        key: _formKey,
+        child: Column(
+          children: [
+            _field(_nameCtrl, 'Name', Icons.person_outline,
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Name is required' : null),
+            const SizedBox(height: 12),
+            _field(_emailCtrl, 'Email (optional)', Icons.email_outlined,
+                keyboardType: TextInputType.emailAddress,
+                validator: (v) {
+                  final t = v?.trim() ?? '';
+                  if (t.isEmpty) return null;
+                  return t.contains('@') ? null : 'Enter a valid email';
+                }),
+            const SizedBox(height: 12),
+            _field(_cityCtrl, 'City', Icons.location_city_outlined),
+            const SizedBox(height: 12),
+            _field(_areaCtrl, 'Area', Icons.map_outlined),
+            const SizedBox(height: 12),
+            _field(_addressCtrl, 'Address', Icons.place_outlined,
+                maxLines: 2),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _saving
+                        ? null
+                        : () => setState(() => _editing = false),
+                    style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 48)),
+                    child: const Text('Cancel'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: _saving ? null : _save,
+                    style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(0, 48)),
+                    child: _saving
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Save'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _field(
+    TextEditingController ctrl,
+    String label,
+    IconData icon, {
+    TextInputType? keyboardType,
+    int maxLines = 1,
+    String? Function(String?)? validator,
+  }) {
+    return TextFormField(
+      controller: ctrl,
+      keyboardType: keyboardType,
+      maxLines: maxLines,
+      validator: validator,
+      decoration: InputDecoration(
+        labelText: label,
+        prefixIcon: Icon(icon, size: 20),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+        ),
+      ),
     );
   }
 

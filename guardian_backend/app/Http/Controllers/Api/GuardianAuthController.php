@@ -108,6 +108,45 @@ class GuardianAuthController extends Controller
         ]);
     }
 
+    /**
+     * Update my own profile (PUT /guardian/profile).
+     *
+     * Editable: name, email, city, area, address. The PHONE is deliberately
+     * NOT editable here — the guardian account is linked to the tuition via
+     * the phone number (tuitions.gurdian_number), so changing it would
+     * orphan the guardian's tuitions/teachers. Phone changes go through
+     * the office. Email must stay unique across guardians (ignoring self).
+     */
+    public function updateProfile(Request $request)
+    {
+        $guardian = $request->user();
+
+        $validator = Validator::make($request->all(), [
+            'name'    => 'sometimes|required|string|max:255',
+            'email'   => 'nullable|email|max:255|unique:guardians,email,'.$guardian->id,
+            'city'    => 'nullable|string|max:255',
+            'area'    => 'nullable|string|max:255',
+            'address' => 'nullable|string|max:500',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first(),
+                'errors'  => $validator->errors(),
+            ], 422);
+        }
+
+        $guardian->fill($request->only(['name', 'email', 'city', 'area', 'address']));
+        $guardian->save();
+
+        return response()->json([
+            'success'  => true,
+            'message'  => 'Profile updated',
+            'guardian' => $this->present($guardian),
+        ]);
+    }
+
     private function present(Guardian $g): array
     {
         return [

@@ -6,9 +6,11 @@ import '../../providers/guardian_provider.dart';
 import '../../widgets/premium.dart';
 import '../auth/welcome_screen.dart';
 import 'guardian_apply_screen.dart';
+import 'guardian_demos_screen.dart';
 import 'guardian_review_screen.dart';
 import 'guardian_requests_screen.dart';
 import 'guardian_profile_screen.dart';
+import 'guardian_teachers_screen.dart';
 
 /// Guardian panel home. Shows the teacher(s) assigned to this guardian, pulled
 /// from the live API (matched by the guardian's phone against the tuition's
@@ -65,7 +67,13 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const titles = ['Guardian Panel', 'My Requests & Reviews', 'My Profile'];
+    const titles = [
+      'Guardian Panel',
+      'My Teachers',
+      'My Demos & Visits',
+      'My Requests & Reviews',
+      'My Profile',
+    ];
     return Scaffold(
       appBar: AppBar(
         title: Text(titles[_currentIndex]),
@@ -97,6 +105,10 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
           BottomNavigationBarItem(
               icon: Icon(Icons.home_outlined), label: 'Home'),
           BottomNavigationBarItem(
+              icon: Icon(Icons.people_outline), label: 'Teachers'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.event_available_outlined), label: 'Demos'),
+          BottomNavigationBarItem(
               icon: Icon(Icons.assignment_outlined), label: 'Requests'),
           BottomNavigationBarItem(
               icon: Icon(Icons.person_outline), label: 'Profile'),
@@ -105,8 +117,12 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
       body: _currentIndex == 0
           ? _homeTab()
           : _currentIndex == 1
-              ? const GuardianRequestsScreen()
-              : const GuardianProfileScreen(),
+              ? const GuardianTeachersScreen()
+              : _currentIndex == 2
+                  ? const GuardianDemosScreen()
+                  : _currentIndex == 3
+                      ? const GuardianRequestsScreen()
+                      : const GuardianProfileScreen(),
     );
   }
 

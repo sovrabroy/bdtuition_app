@@ -97,6 +97,7 @@ class GuardianController extends Controller
                 'next_payment'  => $a->next_payment,
                 'assigned_date' => $a->date,
                 'tuition' => $tuition ? [
+                    'id'           => $tuition->id,
                     'tuition_code' => $tuition->tuition_code,
                     'class'        => $tuition->class,
                     'subjects'     => $tuition->prefered_subjects,
@@ -121,6 +122,152 @@ class GuardianController extends Controller
         return response()->json([
             'success'  => true,
             'teachers' => $result,
+        ]);
+    }
+
+    /**
+     * My demo classes / visits (GET /guardian/demos).
+     *
+     * Scoped STRICTLY to this guardian's own tuitions: the same phone link
+     * as myTeachers (guardian phone -> tuitions.gurdian_number). Only
+     * demo_schedules whose tuition_id is one of MY tuitions are returned,
+     * and only check-ins belonging to those demos — never another
+     * guardian's demos or visits.
+     *
+     * Privacy: the OTP itself is NEVER returned — only the latest OTP
+     * status (e.g. verified / pending). Check-ins expose only the visit
+     * time, server-verified distance and the genuine/unverified verdict —
+     * no raw teacher coordinates.
+     */
+    public function myDemos(Request $request)
+    {
+        $guardian = $request->user();
+        $phone = $this->normalizePhone($guardian->phone);
+
+        // 1) My tuition ids (phone link, digits-only comparison).
+        $tuitions = DB::table('tuitions')
+            ->get(['id', 'tuition_code', 'gurdian_number'])
+            ->filter(function ($t) use ($phone) {
+                return $t->gurdian_number
+                    && $this->normalizePhone($t->gurdian_number) === $phone;
+            });
+        $tuitionIds = $tuitions->pluck('id')->all();
+        $tuitionById = $tuitions->keyBy('id');
+
+        if (empty($tuitionIds) || ! \Schema::hasTable('demo_schedules')) {
+            return response()->json([
+                'success' => true,
+                'demos'   => [],
+                'total'   => 0,
+            ]);
+        }
+
+        // 2) My demos only, newest scheduled first.
+        $cols = $this->existingColumns('demo_schedules', [
+            'id', 'teacher_id', 'tutor_id', 'tuition_id', 'assignment_id',
+            'scheduled_at', 'status', 'otp_status', 'notes',
+            'created_at', 'updated_at',
+        ]);
+        $cols = array_map(
+            fn ($c) => $c === '*' ? $c : 'demo_schedules.'.$c,
+            $cols
+        );
+        $q = DB::table('demo_schedules')->select($cols);
+        if (\Schema::hasColumn('demo_schedules', 'tuition_id')) {
+            $q->whereIn('demo_schedules.tuition_id', $tuitionIds);
+        }
+
+        // Latest OTP status per demo (status only — never the OTP code).
+        if (\Schema::hasTable('demo_otps')) {
+            $otpCols = \Schema::getColumnListing('demo_otps');
+            $fk = in_array('demo_schedule_id', $otpCols, true)
+                ? 'demo_schedule_id'
+                : (in_array('demo_id', $otpCols, true) ? 'demo_id' : null);
+            $statusCol = in_array('status', $otpCols, true) ? 'status' : null;
+            if ($fk !== null && $statusCol !== null) {
+                $q->leftJoin(
+                    DB::raw('(SELECT '.$fk.', MAX(id) AS max_id FROM demo_otps GROUP BY '.$fk.') latest_otp'),
+                    'latest_otp.'.$fk, '=', 'demo_schedules.id'
+                )->leftJoin('demo_otps', 'demo_otps.id', '=', 'latest_otp.max_id')
+                 ->addSelect('demo_otps.'.$statusCol.' as latest_otp_status');
+            }
+        }
+
+        $rows = $q->orderByDesc('demo_schedules.scheduled_at')
+                  ->orderByDesc('demo_schedules.id')
+                  ->limit(100)->get();
+
+        // 3) Teacher names for these demos.
+        $teacherIds = $rows->pluck('teacher_id')
+            ->merge($rows->pluck('tutor_id'))
+            ->filter()->unique()->values()->all();
+        $teacherNames = [];
+        if (! empty($teacherIds) && \Schema::hasTable('teachers')) {
+            $nameCols = $this->existingColumns('teachers',
+                array_merge(['id'], $this->teacherNameCols));
+            foreach (DB::table('teachers')->whereIn('id', $teacherIds)->get($nameCols) as $t) {
+                $teacherNames[(int) $t->id] = $this->pick($t, $this->teacherNameCols);
+            }
+        }
+
+        // 4) Check-ins for MY demos only (latest 10 per demo, safe fields).
+        $checkInsByDemo = [];
+        if (\Schema::hasTable('teacher_check_ins') && $rows->isNotEmpty()) {
+            $ciCols = $this->existingColumns('teacher_check_ins', [
+                'id', 'demo_id', 'distance_m', 'distance_m_server',
+                'is_genuine', 'verification', 'created_at',
+            ]);
+            $demoIds = $rows->pluck('id')->all();
+            $ciRows = DB::table('teacher_check_ins')
+                ->select($ciCols)
+                ->whereIn('demo_id', $demoIds)
+                ->orderByDesc('created_at')
+                ->get();
+            foreach ($ciRows as $ci) {
+                $list = $checkInsByDemo[(int) $ci->demo_id] ?? [];
+                if (count($list) < 10) {
+                    $list[] = [
+                        'id'               => $ci->id,
+                        'checked_in_at'    => $ci->created_at ?? null,
+                        'distance_m'       => $ci->distance_m_server
+                            ?? $ci->distance_m ?? null,
+                        'is_genuine'       => (bool) ($ci->is_genuine ?? false),
+                        'verification'     => $ci->verification ?? null,
+                    ];
+                    $checkInsByDemo[(int) $ci->demo_id] = $list;
+                }
+            }
+        }
+
+        $result = [];
+        foreach ($rows as $row) {
+            $tuition = isset($row->tuition_id)
+                ? $tuitionById->get($row->tuition_id) : null;
+            $teacherId = $row->teacher_id ?? $row->tutor_id ?? null;
+            $result[] = [
+                'id'               => $row->id,
+                'scheduled_at'     => $row->scheduled_at ?? null,
+                'status'           => $row->status ?? null,
+                'otp_status'       => $row->otp_status
+                    ?? $row->latest_otp_status ?? null,
+                'notes'            => $row->notes ?? null,
+                'tuition_code'     => $tuition->tuition_code ?? null,
+                'teacher_id'       => $teacherId,
+                'teacher_name'     => $teacherId !== null
+                    ? ($teacherNames[(int) $teacherId] ?? null) : null,
+                'check_ins'        => $checkInsByDemo[(int) $row->id] ?? [],
+                'check_in_count'   => count($checkInsByDemo[(int) $row->id] ?? []),
+                'genuine_visits'   => count(array_filter(
+                    $checkInsByDemo[(int) $row->id] ?? [],
+                    fn ($c) => ! empty($c['is_genuine'])
+                )),
+            ];
+        }
+
+        return response()->json([
+            'success' => true,
+            'demos'   => $result,
+            'total'   => count($result),
         ]);
     }
 

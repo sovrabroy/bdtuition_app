@@ -8,7 +8,7 @@
 | Tuitions (`/tuitions`, `/tuitions/count`) | ✅ live | `GET /tuitions/count` → `{"success":true,"count":102}` |
 | Teacher protected endpoints (`/dashboard`, `/demo`, `/payments`, `/reports`, `/refunds`, `/profile`, `/guardians`) | ✅ live | Invalid Bearer token → `{"message":"Unauthenticated."}` (Sanctum working) |
 | Guardian (`/guardian/login` etc.) | ✅ live | Wrong creds → `{"success":false,"message":"Invalid phone/email or password"}` (exact message from `guardian_backend/`) |
-| Staff (`/staff/login` etc.) | ❌ **NOT deployed** | `POST /staff/login` → `{"message":"The route api/staff/login could not be found."}` (404) |
+| Staff (`/staff/login` etc.) | ✅ **DEPLOYED 8 Dec 2026** | `POST /staff/login` wrong creds → 401 `Invalid username/email/phone or password` (was 404). Full auth round-trip verified server-side: fresh token → `GET /staff/profile` 200 (staff id 2, role staff, ext. 1112); dashboard/leads/call-logs(30)/assignments/tuitions/teachers/guardian-requests all 200. Test tokens deleted. |
 
 The Flutter app already calls all of the above correctly — `lib/config/api_config.dart`,
 `lib/services/*_api_service.dart` and `lib/providers/*` match the live controllers'
@@ -92,6 +92,10 @@ cPanel login form and Basic Auth both returned **401**, and SSH port
    bash staff_backend/deploy.sh   # (copy deploy.sh there too, or run the commands in it)
    ```
    Expect 18 staff routes from `php artisan route:list | grep staff`.
+   NOTE (8 Dec 2026): plain `php artisan migrate` fails on a pre-existing
+   migration (`2024_01_01_000001_create_tuitions_table` — table exists
+   but was never recorded as migrated); `deploy.sh` runs only the staff
+   migration, so this does not block the deploy.
 6. **Verify live** (no real password in the command history — type it when prompted):
    ```bash
    curl -X POST https://panel.bdtuition.com/api/staff/login \

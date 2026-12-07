@@ -18,7 +18,11 @@ echo "== 3. .env staff settings (values hidden, keys only) =="
 grep -E "^STAFF_TABLE=|^STAFF_DB_CONNECTION=|^STAFF_PASSWORD_COLUMN=|^STAFF_ALLOW_LEGACY_MD5=|^CALL_DB_HOST=|^CALL_DB_DATABASE=|^CALL_DB_USERNAME=|^CALL_DB_PASSWORD=|^PBX_CALL_URL=|^PBX_CALL_SECRET=" .env | sed 's/=.*/=<set>/' || echo "  (none set — see README Check 1/2 + PBX section)"
 
 echo "== 4. Migrate (creates only staff_call_notes) =="
-php artisan migrate --force
+# NOTE: plain `php artisan migrate` fails on this server on a PRE-EXISTING
+# migration (2024_01_01_000001_create_tuitions_table — the tuitions table
+# already exists but was never recorded as migrated). Run ONLY the staff
+# migration so the pre-existing failure does not block the deploy.
+php artisan migrate --path=database/migrations/2026_12_07_000001_create_staff_call_notes_table.php --force
 
 echo "== 5. Clear caches =="
 php artisan config:clear

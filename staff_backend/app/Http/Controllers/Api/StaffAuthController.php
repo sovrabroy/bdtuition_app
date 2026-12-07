@@ -127,6 +127,83 @@ class StaffAuthController extends Controller
         ]);
     }
 
+    /**
+     * Change the staff member's own password — POST /staff/change-password.
+     *
+     * Per source, exactly how that source stores passwords:
+     * - Manage Agent: the agents table stores PLAINTEXT (the Manage
+     *   website compares it plainly), so the new password is written
+     *   back PLAINTEXT with a direct query — NEVER hashed, or the
+     *   Manage website login breaks for that agent.
+     * - Manage Admin: bcrypt (Hash::make, direct query — the model
+     *   has a 'hashed' cast, so going through the model would
+     *   double-hash).
+     * - Call Staff: bcrypt on the Call DB users table (direct query
+     *   on that connection, for the same double-hash reason — the
+     *   Staff model also has a 'hashed' cast).
+     *
+     * The current password must verify first, in the same way login
+     * verifies it for that source.
+     */
+    public function changePassword(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'current_password' => 'required|string',
+            'new_password' => 'required|string|min:6|confirmed',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false, 'message' => $validator->errors()->first(),
+            ], 422);
+        }
+
+        $user = $request->user();
+        $source = static::sourceOf($user);
+        $current = $request->current_password;
+        $new = $request->new_password;
+
+        if ($source === 'manage_agent') {
+            $stored = (string) ($user->password ?? '');
+            if ($stored === '' || ! $this->checkAgentPassword($current, $stored)) {
+                return response()->json([
+                    'success' => false, 'message' => 'Current password is wrong.',
+                ], 422);
+            }
+            // PLAINTEXT on purpose — see the class docblock.
+            \DB::table('agents')->where('id', $user->id)->update(['password' => $new]);
+        } elseif ($source === 'manage_admin') {
+            if (! Hash::check($current, (string) ($user->password ?? ''))) {
+                return response()->json([
+                    'success' => false, 'message' => 'Current password is wrong.',
+                ], 422);
+            }
+            \DB::table('admin')->where('id', $user->id)->update(['password' => Hash::make($new)]);
+        } else {
+            $table = config('staff.table', 'staff');
+            $passwordCol = config('staff.password_column', 'password');
+            $stored = (string) ($user->getAttribute($passwordCol) ?? '');
+            $ok = $stored !== '' && Hash::check($current, $stored);
+            if (! $ok && config('staff.allow_legacy_md5')
+                && preg_match('/^[a-f0-9]{32}$/i', $stored)
+                && hash_equals(strtolower($stored), md5($current))) {
+                $ok = true;
+            }
+            if (! $ok) {
+                return response()->json([
+                    'success' => false, 'message' => 'Current password is wrong.',
+                ], 422);
+            }
+            $this->staffDb()->table($table)
+                ->where('id', $user->id)
+                ->update([$passwordCol => Hash::make($new)]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Password changed.',
+        ]);
+    }
+
     public function profile(Request $request)
     {
         $user = $request->user();
@@ -266,6 +343,12 @@ class StaffAuthController extends Controller
             if ($v !== null) {
                 $out[$c] = $v;
             }
+        }
+        // The admin table has NO name column (id, username, password,
+        // extension) — the profile used to fall back to the generic
+        // 'Staff'. Show the admin's username as the display name.
+        if ($source === 'manage_admin' && empty($out['name'])) {
+            $out['name'] = $out['username'] ?? 'Admin';
         }
         // Agents have no `role` column value other than agent /
         // super_agent, and the admin table has no role column at all.

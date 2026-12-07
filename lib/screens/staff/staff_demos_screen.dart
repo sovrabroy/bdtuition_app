@@ -3,10 +3,13 @@ import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
 import '../../widgets/premium.dart';
+import 'staff_demo_schedule_screen.dart';
 
 /// Staff demo/visit verifications: demos scheduled for the staff member's
 /// leads, with their OTP verification status. Read from the live staff API;
 /// the backend returns an empty list when no demo table exists yet.
+/// "Schedule Demo" books a new one (same demo_schedules table as the
+/// teacher flow).
 class StaffDemosScreen extends StatefulWidget {
   const StaffDemosScreen({super.key});
 
@@ -23,10 +26,31 @@ class _StaffDemosScreenState extends State<StaffDemosScreen> {
     });
   }
 
+  Future<void> _openSchedule() async {
+    final scheduled = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const StaffDemoScheduleScreen(),
+      ),
+    );
+    if (scheduled == true && mounted) {
+      Provider.of<StaffProvider>(context, listen: false).loadDemos();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Demo Classes')),
+      appBar: AppBar(
+        title: const Text('Demo Classes'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.add_outlined),
+            tooltip: 'Schedule demo',
+            onPressed: _openSchedule,
+          ),
+        ],
+      ),
       body: Consumer<StaffProvider>(
         builder: (context, staff, _) {
           return RefreshIndicator(
@@ -46,10 +70,24 @@ class _StaffDemosScreenState extends State<StaffDemosScreen> {
                                   title: 'No demos scheduled',
                                   message:
                                       'Demo classes scheduled for your leads will appear here with their verification status.',
-                                  action: OutlinedButton.icon(
-                                    onPressed: staff.loadDemos,
-                                    icon: const Icon(Icons.refresh),
-                                    label: const Text('Refresh'),
+                                  action: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      ElevatedButton.icon(
+                                        onPressed: _openSchedule,
+                                        icon: const Icon(
+                                            Icons.add_outlined,
+                                            size: 19),
+                                        label:
+                                            const Text('Schedule Demo'),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      OutlinedButton.icon(
+                                        onPressed: staff.loadDemos,
+                                        icon: const Icon(Icons.refresh),
+                                        label: const Text('Refresh'),
+                                      ),
+                                    ],
                                   ),
                                 ),
                         ],

@@ -190,4 +190,105 @@ class StaffApiService {
   /// Guardian tutor requests waiting for a staff member to act on.
   Future<Response> getGuardianRequests() =>
       _dio.get(ApiConfig.staffGuardianRequests);
+
+  /// Approve a pending guardian request (pending -> processing).
+  Future<Response> approveGuardianRequest(int id) =>
+      _dio.post(ApiConfig.staffGuardianRequestApprove(id));
+
+  /// Reject a pending guardian request (pending -> rejected).
+  Future<Response> rejectGuardianRequest(int id) =>
+      _dio.post(ApiConfig.staffGuardianRequestReject(id));
+
+  /// Assign a teacher to a guardian request. The server copies the
+  /// request into a real tuition, creates the assignment (lead becomes
+  /// Booked automatically) and marks the request done.
+  Future<Response> assignTeacherToRequest({
+    required int requestId,
+    required int teacherId,
+  }) {
+    return _dio.post(
+        ApiConfig.staffGuardianRequestAssignTeacher(requestId),
+        data: {'teacher_id': teacherId});
+  }
+
+  /// Real Call-DB leads (mohaqtzn_call.leads) — NOT the Manage tuitions
+  /// in getLeads(). Statuses: New / Called / Interested / Follow Up.
+  Future<Response> getCallLeads({String? status, String? search}) {
+    return _dio.get(ApiConfig.staffCallLeads, queryParameters: {
+      if (status != null && status.isNotEmpty) 'status': status,
+      if (search != null && search.isNotEmpty) 'search': search,
+    });
+  }
+
+  /// Masked click-to-call for a Call-DB lead (same PBX bridge as
+  /// callLead, guardian number read server-side from the call DB).
+  Future<Response> callCallLead(int id) {
+    return _dio.post(ApiConfig.staffCallLeadCall(id));
+  }
+
+  /// Create a tuition (staff-entered lead). The server always creates
+  /// it as New; status can never be set through here.
+  Future<Response> createTuition(Map<String, dynamic> data) {
+    return _dio.post(ApiConfig.staffTuitions, data: data);
+  }
+
+  /// Edit a tuition. Status and tuition code are never writable here.
+  Future<Response> updateTuition(int id, Map<String, dynamic> data) {
+    return _dio.put(ApiConfig.staffTuitionDetail(id), data: data);
+  }
+
+  /// Admin-only cancellation decisions (backend returns 403 otherwise).
+  Future<Response> approveCancellation(int assignmentId) => _dio.post(
+      ApiConfig.staffAssignmentCancellationApprove(assignmentId));
+
+  Future<Response> rejectCancellation(int assignmentId) => _dio.post(
+      ApiConfig.staffAssignmentCancellationReject(assignmentId));
+
+  /// Schedule a demo for a teacher + tuition (same demo_schedules table
+  /// as the teacher POST /demo/schedule flow).
+  Future<Response> scheduleDemo({
+    required int teacherId,
+    int? tuitionId,
+    int? assignmentId,
+    required DateTime scheduledAt,
+    String? notes,
+  }) {
+    return _dio.post(ApiConfig.staffDemos, data: {
+      'teacher_id': teacherId,
+      if (tuitionId != null) 'tuition_id': tuitionId,
+      if (assignmentId != null) 'assignment_id': assignmentId,
+      'scheduled_at': scheduledAt.toIso8601String(),
+      if (notes != null && notes.isNotEmpty) 'notes': notes,
+    });
+  }
+
+  /// Change the staff member's own password. For Manage agents the
+  /// server writes the new password back as plaintext (the Manage
+  /// website compares it plainly) — never hashed.
+  Future<Response> changePassword({
+    required String currentPassword,
+    required String newPassword,
+    required String newPasswordConfirmation,
+  }) {
+    return _dio.post(ApiConfig.staffChangePassword, data: {
+      'current_password': currentPassword,
+      'new_password': newPassword,
+      'new_password_confirmation': newPasswordConfirmation,
+    });
+  }
+
+  /// Per-tuition chat (messaging_backend/): same endpoints as teacher/
+  /// guardian. The server derives sender_type=staff from this token.
+  Future<Response> getTuitionMessages(int tuitionId,
+      {int? afterId, int limit = 50}) {
+    final query = <String, dynamic>{'limit': limit};
+    if (afterId != null) query['after_id'] = afterId;
+    return _dio.get(ApiConfig.tuitionMessages(tuitionId),
+        queryParameters: query);
+  }
+
+  Future<Response> sendTuitionMessage(int tuitionId, String body) {
+    return _dio.post(ApiConfig.tuitionMessages(tuitionId),
+        data: {'body': body});
+  }
 }

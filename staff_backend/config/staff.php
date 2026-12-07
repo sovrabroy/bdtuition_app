@@ -85,4 +85,31 @@ return [
     */
     'pbx_url' => env('PBX_CALL_URL', ''),
     'pbx_secret' => env('PBX_CALL_SECRET', ''),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Call recordings (staff call logs)
+    |--------------------------------------------------------------------------
+    |
+    | Recordings live on the PBX (pbx.bdtuition.com) — NO table has a
+    | recording column. The staff backend finds them the same way the
+    | call panel's calls.php / call_recording.php do, with the SAME
+    | secret above (PBX_CALL_SECRET == the call panel's PBX_SECRET):
+    |
+    |   - GET /staff/call-logs asks the PBX get_call_status.php
+    |     (POST {secret, calls: [{id, guardian_number, call_time}]})
+    |     which calls have a recording, and returns a 30-minute
+    |     Laravel-signed URL for each one:
+    |     GET /staff/call-logs/{id}/recording?src=call|manage
+    |   - That signed endpoint proxies the PBX get_recording.php
+    |     (POST secret + guardian_number + call_time) and streams the
+    |     .wav back. The PBX answers 404 when there is no recording,
+    |     and the endpoint passes that through honestly — the app
+    |     shows "No recording".
+    |
+    | The PBX base URL is derived from PBX_CALL_URL above (the
+    | /call.php tail is stripped), so no extra env var is needed.
+    | If PBX_CALL_URL / PBX_CALL_SECRET are empty, recording_url is
+    | null for every call log instead of a dead link.
+    */
 ];

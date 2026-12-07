@@ -1,18 +1,21 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/tuition_message.dart';
+import '../services/chat_source.dart';
 import '../services/staff_api_service.dart';
 import '../services/net/api_error.dart';
 
 /// State for the staff side: auth session + dashboard stats, leads,
 /// assignments, tuitions and teachers. Mirrors the GuardianProvider so
 /// behaviour is predictable, but is fully independent of it.
-class StaffProvider with ChangeNotifier {
+class StaffProvider with ChangeNotifier implements ChatSource {
   final StaffApiService _api = StaffApiService();
 
   Map<String, dynamic>? _staff;
   Map<String, dynamic> _dashboard = {};
   List<dynamic> _leads = [];
+  List<dynamic> _callLeads = [];
   List<dynamic> _assignments = [];
   List<dynamic> _tuitions = [];
   List<dynamic> _teachers = [];
@@ -23,6 +26,7 @@ class StaffProvider with ChangeNotifier {
   bool _isLoading = false;
   bool _dashboardLoading = false;
   bool _leadsLoading = false;
+  bool _callLeadsLoading = false;
   bool _assignmentsLoading = false;
   bool _tuitionsLoading = false;
   bool _teachersLoading = false;
@@ -36,6 +40,7 @@ class StaffProvider with ChangeNotifier {
   Map<String, dynamic>? get staff => _staff;
   Map<String, dynamic> get dashboard => _dashboard;
   List<dynamic> get leads => _leads;
+  List<dynamic> get callLeads => _callLeads;
   List<dynamic> get assignments => _assignments;
   List<dynamic> get tuitions => _tuitions;
   List<dynamic> get teachers => _teachers;
@@ -46,6 +51,25 @@ class StaffProvider with ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get dashboardLoading => _dashboardLoading;
   bool get leadsLoading => _leadsLoading;
+  bool get callLeadsLoading => _callLeadsLoading;
+
+  /// True only for a Manage admin login (source == manage_admin).
+  /// Cancellation approve/reject is admin-only — the app shows those
+  /// buttons only when this is true, and the backend enforces it too.
+  bool get isAdmin => _staff?['source']?.toString() == 'manage_admin';
+
+  /// Display name: the admin table has no name column, so the backend
+  /// returns the admin's username as `name`; fall back to username
+  /// here too instead of the generic 'Staff'.
+  String get displayName {
+    final s = _staff;
+    if (s == null) return 'Staff';
+    final name = (s['name'] ?? '').toString().trim();
+    if (name.isNotEmpty) return name;
+    final username = (s['username'] ?? '').toString().trim();
+    if (username.isNotEmpty) return username;
+    return 'Staff';
+  }
   bool get assignmentsLoading => _assignmentsLoading;
   bool get tuitionsLoading => _tuitionsLoading;
   bool get teachersLoading => _teachersLoading;
@@ -66,7 +90,7 @@ class StaffProvider with ChangeNotifier {
     if (_staff == null) return;
     _staff = null;
     _leads = [];
-    _assignments = [];
+    _callLeads = [];
     notifyListeners();
   }
 
@@ -154,6 +178,40 @@ class StaffProvider with ChangeNotifier {
   Future<Map<String, dynamic>> getLeadDetail(int id) async {
     try {
       final res = await _api.getLeadDetail(id);
+      return Map<String, dynamic>.from(res.data as Map);
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Real Call-DB leads (mohaqtzn_call.leads), with status filter and
+  /// search. Separate list from loadLeads() (Manage tuitions).
+  Future<void> loadCallLeads({String? status, String? search}) async {
+    _callLeadsLoading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final res = await _api.getCallLeads(status: status, search: search);
+      final data = res.data;
+      if (data is Map && data['success'] == true) {
+        _callLeads = (data['call_leads'] as List?) ??
+            (data['leads'] as List?) ??
+            (data['data'] as List?) ??
+            [];
+      } else if (data is Map) {
+        _error = data['message']?.toString();
+      }
+    } catch (e) {
+      _error = _errorMessage(e);
+    }
+    _callLeadsLoading = false;
+    notifyListeners();
+  }
+
+  /// Masked click-to-call for a Call-DB lead.
+  Future<Map<String, dynamic>> callCallLead(int id) async {
+    try {
+      final res = await _api.callCallLead(id);
       return Map<String, dynamic>.from(res.data as Map);
     } catch (e) {
       return {'success': false, 'message': _errorMessage(e)};
@@ -316,6 +374,143 @@ class StaffProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  /// Approve a pending guardian request (pending -> processing).
+  Future<Map<String, dynamic>> approveGuardianRequest(int id) async {
+    try {
+      final res = await _api.approveGuardianRequest(id);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) await loadGuardianRequests();
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Reject a pending guardian request (pending -> rejected).
+  Future<Map<String, dynamic>> rejectGuardianRequest(int id) async {
+    try {
+      final res = await _api.rejectGuardianRequest(id);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) await loadGuardianRequests();
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Assign a teacher to a guardian request (server creates the tuition
+  /// and the assignment; request becomes done).
+  Future<Map<String, dynamic>> assignTeacherToRequest({
+    required int requestId,
+    required int teacherId,
+  }) async {
+    try {
+      final res = await _api.assignTeacherToRequest(
+          requestId: requestId, teacherId: teacherId);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) {
+        await loadGuardianRequests();
+        await loadTuitions();
+        await loadAssignments();
+      }
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Create a tuition from the app (always created as New).
+  Future<Map<String, dynamic>> createTuition(
+      Map<String, dynamic> data) async {
+    try {
+      final res = await _api.createTuition(data);
+      final result = Map<String, dynamic>.from(res.data as Map);
+      if (result['success'] == true) await loadTuitions();
+      return result;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Edit a tuition from the app.
+  Future<Map<String, dynamic>> updateTuition(
+      int id, Map<String, dynamic> data) async {
+    try {
+      final res = await _api.updateTuition(id, data);
+      final result = Map<String, dynamic>.from(res.data as Map);
+      if (result['success'] == true) await loadTuitions();
+      return result;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Admin-only: approve a pending cancellation.
+  Future<Map<String, dynamic>> approveCancellation(int assignmentId) async {
+    try {
+      final res = await _api.approveCancellation(assignmentId);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) await loadAssignments();
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Admin-only: reject a pending cancellation.
+  Future<Map<String, dynamic>> rejectCancellation(int assignmentId) async {
+    try {
+      final res = await _api.rejectCancellation(assignmentId);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) await loadAssignments();
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Schedule a demo for a teacher + tuition.
+  Future<Map<String, dynamic>> scheduleDemo({
+    required int teacherId,
+    int? tuitionId,
+    int? assignmentId,
+    required DateTime scheduledAt,
+    String? notes,
+  }) async {
+    try {
+      final res = await _api.scheduleDemo(
+        teacherId: teacherId,
+        tuitionId: tuitionId,
+        assignmentId: assignmentId,
+        scheduledAt: scheduledAt,
+        notes: notes,
+      );
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (data['success'] == true) await loadDemos();
+      return data;
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Change the staff member's own password.
+  Future<Map<String, dynamic>> changePassword({
+    required String currentPassword,
+    required String newPassword,
+    required String newPasswordConfirmation,
+  }) async {
+    try {
+      final res = await _api.changePassword(
+        currentPassword: currentPassword,
+        newPassword: newPassword,
+        newPasswordConfirmation: newPasswordConfirmation,
+      );
+      return Map<String, dynamic>.from(res.data as Map);
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
   Future<void> loadAssignments() async {
     _assignmentsLoading = true;
     _error = null;
@@ -402,6 +597,7 @@ class StaffProvider with ChangeNotifier {
     await _api.clearToken();
     _staff = null;
     _leads = [];
+    _callLeads = [];
     _assignments = [];
     _tuitions = [];
     _teachers = [];
@@ -414,6 +610,69 @@ class StaffProvider with ChangeNotifier {
   }
 
   // ---- helpers ----
+
+  // ==================== TUITION CHAT ====================
+
+  /// Messages of the currently open thread only (one thread per tuition).
+  List<TuitionMessage> _chatMessages = [];
+  int? _chatTuitionId;
+
+  List<TuitionMessage> get chatMessages => _chatMessages;
+  int? get chatTuitionId => _chatTuitionId;
+
+  Future<bool> loadTuitionMessages(int tuitionId, {int? afterId}) async {
+    try {
+      final response =
+          await _api.getTuitionMessages(tuitionId, afterId: afterId);
+      if (response.data['success'] == true) {
+        final raw = response.data['data'];
+        final list = raw is List
+            ? raw
+            : (raw is Map ? (raw['messages'] ?? []) : []);
+        final incoming = (list as List)
+            .whereType<Map>()
+            .map((m) =>
+                TuitionMessage.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+        if (afterId != null && _chatTuitionId == tuitionId) {
+          final known = _chatMessages.map((m) => m.id).toSet();
+          _chatMessages = [
+            ..._chatMessages,
+            ...incoming.where((m) => !known.contains(m.id)),
+          ];
+        } else {
+          _chatTuitionId = tuitionId;
+          _chatMessages = incoming;
+        }
+        notifyListeners();
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  void clearChat() {
+    _chatMessages = [];
+    _chatTuitionId = null;
+    notifyListeners();
+  }
+
+  /// Sends one message as the logged-in staff member. The server sets
+  /// sender_type=staff from the token — the app never sends a sender type.
+  Future<bool> sendTuitionMessage(int tuitionId, String body) async {
+    try {
+      final response = await _api.sendTuitionMessage(tuitionId, body);
+      if (response.data['success'] == true) {
+        await loadTuitionMessages(tuitionId);
+        return true;
+      }
+      _error = response.data['message']?.toString() ?? 'Failed to send.';
+    } catch (e) {
+      _error = _errorMessage(e);
+    }
+    notifyListeners();
+    return false;
+  }
 
   Future<void> _persistSession(Map<String, dynamic> data) async {
     if (data['token'] != null) {

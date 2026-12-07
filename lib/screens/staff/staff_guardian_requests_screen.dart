@@ -5,7 +5,10 @@ import '../../providers/staff_provider.dart';
 import '../../widgets/premium.dart';
 
 /// Guardian tutor requests: guardians who applied for a tutor and are
-/// waiting for staff to act. Read from the live staff API.
+/// waiting for staff to act. Approve (pending -> processing), reject
+/// (pending -> rejected) or assign a teacher — assigning copies the
+/// request into a real tuition and creates the assignment (lead
+/// becomes Booked automatically).
 class StaffGuardianRequestsScreen extends StatefulWidget {
   const StaffGuardianRequestsScreen({super.key});
 
@@ -20,9 +23,76 @@ class _StaffGuardianRequestsScreenState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      Provider.of<StaffProvider>(context, listen: false)
-          .loadGuardianRequests();
+      final staff = Provider.of<StaffProvider>(context, listen: false);
+      staff.loadGuardianRequests();
+      staff.loadTeachers();
     });
+  }
+
+  Future<void> _act(
+      Future<Map<String, dynamic>> Function() call, String fallback) async {
+    final res = await call();
+    if (!mounted) return;
+    final ok = res['success'] == true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+            res['message']?.toString() ?? (ok ? 'Done' : fallback)),
+        backgroundColor: ok ? AppTheme.successColor : AppTheme.errorColor,
+      ),
+    );
+  }
+
+  Future<void> _assignTeacher(int requestId) async {
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    int? selectedId;
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Assign a teacher'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+                'A tuition will be created from this request and the '
+                'teacher assigned — the lead becomes Booked automatically.'),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<int>(
+              decoration:
+                  const InputDecoration(labelText: 'Pick a teacher'),
+              items: staff.teachers.map((t) {
+                final m = t as Map<String, dynamic>? ?? {};
+                final id = m['id'];
+                final name = (m['name'] ??
+                        m['full_name'] ??
+                        m['teacher_name'] ??
+                        'Teacher')
+                    .toString();
+                return DropdownMenuItem<int>(
+                  value: id is int ? id : int.tryParse('$id') ?? 0,
+                  child: Text(name),
+                );
+              }).toList(),
+              onChanged: (v) => selectedId = v,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, selectedId),
+              child: const Text('Assign')),
+        ],
+      ),
+    );
+    if (picked == null || !mounted) return;
+    await _act(
+      () => staff.assignTeacherToRequest(
+          requestId: requestId, teacherId: picked),
+      'Could not assign the teacher',
+    );
   }
 
   @override
@@ -73,6 +143,11 @@ class _StaffGuardianRequestsScreenState
     final name = (m['guardian_name'] ?? m['name'] ?? 'Guardian').toString();
     final status = (m['status'] ?? '').toString();
     final date = (m['created_at'] ?? '').toString();
+    final id = m['id'];
+    final requestId = id is int ? id : int.tryParse('$id') ?? 0;
+    final s = status.toLowerCase();
+    final isPending = s == 'pending';
+    final canAssign = s == 'pending' || s == 'processing';
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: PremiumCard(
@@ -102,11 +177,73 @@ class _StaffGuardianRequestsScreenState
                   'Subjects: ${m['subjects'] ?? m['preferred_subjects']}'),
             if (m['class'] != null)
               _row(Icons.grade_outlined, 'Class: ${m['class']}'),
+            if (m['student_class'] != null)
+              _row(Icons.grade_outlined, 'Class: ${m['student_class']}'),
             if (m['preferred_tutor_gender'] != null)
               _row(Icons.person_outline,
                   'Preferred tutor: ${m['preferred_tutor_gender']}'),
+            if (m['budget'] != null)
+              _row(Icons.payments_outlined, 'Budget: ${m['budget']}'),
             if (date.isNotEmpty)
               _row(Icons.schedule_outlined, date.substring(0, date.length > 10 ? 10 : date.length)),
+            if (requestId != 0 && (isPending || canAssign)) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  if (isPending) ...[
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          final staff = Provider.of<StaffProvider>(
+                              context,
+                              listen: false);
+                          _act(
+                              () => staff
+                                  .approveGuardianRequest(requestId),
+                              'Could not approve the request');
+                        },
+                        icon: const Icon(Icons.check_circle_outline,
+                            size: 18),
+                        label: const Text('Approve'),
+                        style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 44)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          final staff = Provider.of<StaffProvider>(
+                              context,
+                              listen: false);
+                          _act(
+                              () => staff
+                                  .rejectGuardianRequest(requestId),
+                              'Could not reject the request');
+                        },
+                        icon: const Icon(Icons.cancel_outlined, size: 18),
+                        label: const Text('Reject'),
+                        style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 44)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  if (canAssign)
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: () => _assignTeacher(requestId),
+                        icon: const Icon(
+                            Icons.assignment_turned_in_outlined,
+                            size: 18),
+                        label: const Text('Assign Teacher'),
+                        style: ElevatedButton.styleFrom(
+                            minimumSize: const Size(0, 44)),
+                      ),
+                    ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

@@ -86,11 +86,17 @@ class _StaffCallLogsScreenState extends State<StaffCallLogsScreen> {
             m['guardian_name'] ??
             m['gurdian_number'] ??
             m['guardian_number'] ??
+            m['phone'] ??
             m['number'] ??
             'Call')
         .toString();
     final status = (m['status'] ?? '').toString();
-    final date = (m['created_at'] ?? m['date'] ?? '').toString();
+    // Call-DB rows carry call_time (not created_at); Manage rows have
+    // created_at. The lead name comes from the joined leads row when
+    // the backend attaches it.
+    final date = (m['call_time'] ?? m['created_at'] ?? m['date'] ?? '')
+        .toString();
+    final leadName = (m['lead_name'] ?? '').toString();
     final recording = (m['recording_url'] ??
             m['recording'] ??
             m['recording_path'] ??
@@ -119,6 +125,8 @@ class _StaffCallLogsScreenState extends State<StaffCallLogsScreen> {
               ],
             ),
             const SizedBox(height: 6),
+            if (leadName.isNotEmpty)
+              _row(Icons.person_outline, leadName),
             if (date.isNotEmpty)
               _row(Icons.schedule_outlined, date.substring(0, date.length > 16 ? 16 : date.length)),
             if (m['duration'] != null)

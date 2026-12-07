@@ -4,6 +4,7 @@ import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
 import '../../widgets/premium.dart';
 import 'staff_leads_screen.dart';
+import 'staff_call_leads_screen.dart';
 import 'staff_assignments_screen.dart';
 import 'staff_tuitions_screen.dart';
 import 'staff_profile_screen.dart';
@@ -125,7 +126,7 @@ class _DashboardTab extends StatelessWidget {
                             letterSpacing: 1.4)),
                     const SizedBox(height: 3),
                     Text(
-                      'Hello, ${(staff.staff?['name'] ?? 'Staff').toString()}',
+                      'Hello, ${staff.displayName}',
                       style: const TextStyle(
                           color: Colors.white,
                           fontSize: 21,
@@ -188,6 +189,14 @@ class _DashboardTab extends StatelessWidget {
                 const SizedBox(height: AppTheme.gapMd),
                 _quickAction(context, Icons.call_outlined, 'Call Leads',
                     'Call guardians and update lead status', 1),
+                const SizedBox(height: 10),
+                // Real Call-DB leads (mohaqtzn_call.leads) — the call
+                // panel's own list, not the Manage tuitions above.
+                _quickAction(context, Icons.phone_in_talk_outlined,
+                    'Call Panel Leads',
+                    'Real call-panel leads: New / Called / Interested / Follow Up',
+                    null,
+                    screen: const StaffCallLeadsScreen()),
                 const SizedBox(height: 10),
                 _quickAction(context, Icons.history_outlined, 'Call Logs',
                     'Your calls, with recordings when available', null,

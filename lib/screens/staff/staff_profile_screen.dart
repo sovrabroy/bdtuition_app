@@ -4,6 +4,7 @@ import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
 import '../../widgets/premium.dart';
 import '../auth/welcome_screen.dart';
+import 'staff_change_password_screen.dart';
 
 /// Staff profile tab: staff details from the session (refreshed from the
 /// server on open), plus logout.
@@ -92,7 +93,11 @@ class _StaffProfileScreenState extends State<StaffProfileScreen> {
                                   letterSpacing: 1.4)),
                           const SizedBox(height: 3),
                           Text(
-                            (s['name'] ?? 'Staff').toString(),
+                            // The admin table has no name column — the
+                            // backend returns the admin's username as
+                            // `name`; fall back to username here too.
+                            (s['name'] ?? s['username'] ?? 'Staff')
+                                .toString(),
                             style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 21,
@@ -128,6 +133,22 @@ class _StaffProfileScreenState extends State<StaffProfileScreen> {
                 ErrorStateView(
                     message: staff.error!, onRetry: staff.loadProfile),
               const SizedBox(height: AppTheme.gapXl),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          const StaffChangePasswordScreen(),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.lock_outline),
+                label: const Text('Change Password'),
+                style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 48)),
+              ),
+              const SizedBox(height: AppTheme.gapMd),
               OutlinedButton.icon(
                 onPressed: _logout,
                 icon: const Icon(Icons.logout_rounded),

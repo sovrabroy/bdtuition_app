@@ -6,7 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Api\StaffAuthController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\Validator;
 
 /**
@@ -57,6 +60,11 @@ class StaffController extends Controller
             'total_tuitions' => $this->count('tuitions'),
             'total_teachers' => $this->count('teachers'),
             'total_guardian_requests' => $this->count('guardian_tutor_requests'),
+            // Real Call-DB leads (mohaqtzn_call.leads) — separate from the
+            // Manage tuitions above; see callLeads().
+            'total_call_leads' => $this->countOnConnection(
+                config('staff.connection'), 'leads'
+            ),
             // Both staff groups, so the app can show who is who.
             'total_manage_agents' => $this->count('agents'),
             'total_call_staff' => $this->countOnConnection(
@@ -103,6 +111,78 @@ class StaffController extends Controller
         $leads = $q->orderByDesc('id')->limit(50)->get();
 
         return response()->json(['success' => true, 'leads' => $leads]);
+    }
+
+    /**
+     * REAL Call-DB leads — rows of mohaqtzn_call.leads (8,055 rows), NOT
+     * Manage tuitions. The old /staff/leads endpoint returns Manage
+     * tuitions (the "lead" staff call about from the Manage side); this
+     * is the call panel's own lead list, with its own statuses:
+     * New / Called / Interested / Follow Up.
+     *
+     * Columns are read defensively (only columns that actually exist
+     * are selected): the call panel code confirms id, name, class,
+     * area, serial_no (see workspace/call-panel-rupsha/calls.php,
+     * which joins call_logs to leads on lead_id). The phone column is
+     * probed as phone / guardian_number / gurdian_number.
+     *
+     * ?status=… filters (case-insensitive — MySQL's default collation
+     * already is, the LOWER() compare just makes it explicit);
+     * ?search=… matches name / phone / serial / class / area.
+     */
+    public function callLeads(Request $request)
+    {
+        $callConn = config('staff.connection');
+        $schema = $callConn
+            ? Schema::connection($callConn)
+            : Schema::connection(config('database.default'));
+        if (! $schema->hasTable('leads')) {
+            return response()->json(['success' => true, 'call_leads' => []]);
+        }
+
+        $cols = $this->existingColumnsOnConnection($callConn, 'leads', [
+            'id', 'name', 'phone', 'guardian_number', 'gurdian_number',
+            'class', 'area', 'city', 'address', 'serial_no', 'status',
+            'notes', 'note', 'staff_id', 'created_at', 'updated_at',
+        ]);
+        $db = $callConn ? DB::connection($callConn) : DB::connection(config('database.default'));
+        $q = $db->table('leads')->select($cols);
+
+        if ($request->filled('status')) {
+            $q->whereRaw('LOWER(status) = ?', [strtolower($request->status)]);
+        }
+        if ($request->filled('search')) {
+            $s = '%'.$request->search.'%';
+            $searchCols = array_values(array_intersect(
+                ['name', 'phone', 'guardian_number', 'gurdian_number', 'serial_no', 'class', 'area'],
+                $cols
+            ));
+            if (! empty($searchCols)) {
+                $q->where(function ($w) use ($s, $searchCols) {
+                    foreach ($searchCols as $i => $c) {
+                        $i === 0 ? $w->where($c, 'like', $s) : $w->orWhere($c, 'like', $s);
+                    }
+                });
+            }
+        }
+
+        $rows = $q->orderByDesc('id')->limit(50)->get();
+
+        return response()->json(['success' => true, 'call_leads' => $rows]);
+    }
+
+    /** One Call-DB lead row, or null. Used by callCallLead(). */
+    private function callLeadRow(int $id)
+    {
+        $callConn = config('staff.connection');
+        $schema = $callConn
+            ? Schema::connection($callConn)
+            : Schema::connection(config('database.default'));
+        if (! $schema->hasTable('leads')) {
+            return null;
+        }
+        $db = $callConn ? DB::connection($callConn) : DB::connection(config('database.default'));
+        return $db->table('leads')->where('id', $id)->first();
     }
 
     public function leadDetail(Request $request, int $id)
@@ -163,57 +243,155 @@ class StaffController extends Controller
             ], 422);
         }
 
-        $staff = $request->user();
-        $staffPhone = $staff->phone ?? $staff->phone_number ?? null;
-        if (empty($staffPhone)) {
+        $result = $this->placePbxCall($request, (string) $guardianNumber);
+        if (! $result['ok']) {
+            return response()->json([
+                'success' => false, 'message' => $result['message'],
+            ], $result['http']);
+        }
+
+        // Best-effort audit row, like the teacher call log.
+        $logId = $this->logCall($request, $id, (string) $guardianNumber, 'placed');
+
+        return response()->json([
+            'success' => true,
+            'message' => $result['message'],
+            'log_id' => $logId,
+        ]);
+    }
+
+    /**
+     * Masked click-to-call for a REAL Call-DB lead (GET /staff/call-leads
+     * rows). Same PBX bridge as callLead, but the guardian number comes
+     * from mohaqtzn_call.leads and the audit row goes to the Call DB
+     * call_logs table (staff_id + lead_id), like the call panel itself.
+     */
+    public function callCallLead(Request $request, int $id)
+    {
+        $lead = $this->callLeadRow($id);
+        if (! $lead) {
+            return response()->json([
+                'success' => false, 'message' => 'Call lead not found.',
+            ], 404);
+        }
+        $guardianNumber = $lead->phone
+            ?? $lead->guardian_number
+            ?? $lead->gurdian_number
+            ?? null;
+        if (empty($guardianNumber)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Your phone number is missing from your staff profile.',
+                'message' => 'This lead has no guardian number to call.',
             ], 422);
         }
 
-        $pbxUrl = config('staff.pbx_url');
-        $pbxSecret = config('staff.pbx_secret');
-        if (empty($pbxUrl) || empty($pbxSecret)) {
+        $result = $this->placePbxCall($request, (string) $guardianNumber);
+        if (! $result['ok']) {
             return response()->json([
-                'success' => false,
-                'message' => 'Click-to-call is not configured on this server yet. '
-                    . 'Ask the admin to set PBX_CALL_SECRET in the panel .env.',
-            ], 503);
+                'success' => false, 'message' => $result['message'],
+            ], $result['http']);
         }
 
+        // Best-effort audit row in the Call DB call_logs, like the call
+        // panel's own calls (staff_id + lead_id + phone + call_time).
         $logId = null;
         try {
-            $response = \Illuminate\Support\Facades\Http::withoutVerifying()
-                ->asForm()->post($pbxUrl, [
-                    'secret' => $pbxSecret,
-                    'mode' => 'bridge',
-                    'teacher_number' => $staffPhone,
-                    'guardian_number' => $guardianNumber,
-                ]);
-            if (! $response->successful()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'The PBX did not start the call. Try again.',
-                ], 502);
+            $callConn = config('staff.connection');
+            if ($callConn && Schema::connection($callConn)->hasTable('call_logs')) {
+                $cols = Schema::connection($callConn)->getColumnListing('call_logs');
+                $row = [];
+                if (in_array('staff_id', $cols, true)) $row['staff_id'] = $request->user()?->id;
+                if (in_array('lead_id', $cols, true)) $row['lead_id'] = $id;
+                if (in_array('phone', $cols, true)) $row['phone'] = (string) $guardianNumber;
+                if (in_array('call_time', $cols, true)) $row['call_time'] = now();
+                if (in_array('status', $cols, true)) $row['status'] = 'placed';
+                if (! empty($row)) {
+                    $logId = (int) DB::connection($callConn)->table('call_logs')->insertGetId($row);
+                }
             }
-            // Best-effort audit row, like the teacher call log.
-            $logId = $this->logCall($request, $id, $guardianNumber, 'placed');
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('staff call failed', [
-                'error' => $e->getMessage(),
-            ]);
-            return response()->json([
-                'success' => false,
-                'message' => 'Could not reach the PBX. Try again.',
-            ], 502);
+            $logId = null;
         }
 
         return response()->json([
             'success' => true,
-            'message' => 'Connecting… your phone will ring in a few seconds.',
+            'message' => $result['message'],
             'log_id' => $logId,
         ]);
+    }
+
+    /**
+     * The actual PBX POST, shared by callLead() and callCallLead().
+     *
+     * WIRING (verified against backend_snippets/call.php, bridge mode):
+     * POST form fields secret + mode=bridge + teacher_number +
+     * guardian_number. The PBX rings the staff member's mobile first
+     * and bridges to the guardian; neither side sees the other's number.
+     *
+     * BUG FIXED 8 Dec 2026: staff with no mobile on file (the Manage
+     * admin has only an extension, no phone column at all) used to get
+     * a 422 "phone number is missing" and could never call. They now
+     * fall back to the panel's ORIGINAL extension mode (POST secret +
+     * extension + number), which rings their SIP extension and dials
+     * the guardian — exactly how the call panel itself calls.
+     */
+    private function placePbxCall(Request $request, string $guardianNumber): array
+    {
+        $pbxUrl = config('staff.pbx_url');
+        $pbxSecret = config('staff.pbx_secret');
+        if (empty($pbxUrl) || empty($pbxSecret)) {
+            return [
+                'ok' => false, 'http' => 503,
+                'message' => 'Click-to-call is not configured on this server yet. '
+                    . 'Ask the admin to set PBX_CALL_SECRET in the panel .env.',
+            ];
+        }
+
+        $staff = $request->user();
+        $staffPhone = $staff->phone ?? $staff->phone_number ?? null;
+        $extension = $staff->extension ?? null;
+
+        if (! empty($staffPhone)) {
+            $payload = [
+                'secret' => $pbxSecret,
+                'mode' => 'bridge',
+                'teacher_number' => $staffPhone,
+                'guardian_number' => $guardianNumber,
+            ];
+        } elseif (! empty($extension)) {
+            $payload = [
+                'secret' => $pbxSecret,
+                'extension' => $extension,
+                'number' => $guardianNumber,
+            ];
+        } else {
+            return [
+                'ok' => false, 'http' => 422,
+                'message' => 'Your phone number is missing from your staff profile.',
+            ];
+        }
+
+        try {
+            $response = Http::withoutVerifying()
+                ->asForm()->post($pbxUrl, $payload);
+            if (! $response->successful()) {
+                return [
+                    'ok' => false, 'http' => 502,
+                    'message' => 'The PBX did not start the call. Try again.',
+                ];
+            }
+        } catch (\Throwable $e) {
+            Log::warning('staff call failed', ['error' => $e->getMessage()]);
+            return [
+                'ok' => false, 'http' => 502,
+                'message' => 'Could not reach the PBX. Try again.',
+            ];
+        }
+
+        return [
+            'ok' => true, 'http' => 200,
+            'message' => 'Connecting… your phone will ring in a few seconds.',
+        ];
     }
 
     /**
@@ -276,21 +454,11 @@ class StaffController extends Controller
             ], 404);
         }
 
-        $row = ['tuition_id' => $request->tuition_id, 'teacher_id' => $request->teacher_id];
-        $cols = Schema::getColumnListing('assignments');
-        // booked_by is NOT NULL on this table and the Manage website
-        // always records who booked (agent name). Record the app staff
-        // member the same way, whichever staff group they came from.
-        $by = $this->staffDisplayName($request);
-        if (in_array('booked_by', $cols, true)) $row['booked_by'] = $by;
-        if (in_array('assignment_by', $cols, true)) $row['assignment_by'] = $by;
-        if (in_array('status', $cols, true)) $row['status'] = 'assigned';
-        if (in_array('date', $cols, true)) $row['date'] = now()->toDateString();
-        if (in_array('assigned_date', $cols, true)) $row['assigned_date'] = now();
-        if (in_array('created_at', $cols, true)) $row['created_at'] = now();
-        if (in_array('updated_at', $cols, true)) $row['updated_at'] = now();
-
-        $assignmentId = DB::table('assignments')->insertGetId($row);
+        $assignmentId = $this->insertAssignment(
+            (int) $request->tuition_id,
+            (int) $request->teacher_id,
+            $this->staffDisplayName($request)
+        );
         DB::table('tuitions')->where('id', $request->tuition_id)
             ->update(['status' => 'booked', 'updated_at' => now()]);
 
@@ -299,6 +467,26 @@ class StaffController extends Controller
             'message' => 'Teacher assigned — lead is now Booked.',
             'assignment_id' => $assignmentId,
         ]);
+    }
+
+    /**
+     * Insert one assignment row (booked_by is NOT NULL on this table
+     * and the Manage website always records who booked). Shared by
+     * createAssignment() and guardianRequestAssignTeacher().
+     */
+    private function insertAssignment(int $tuitionId, int $teacherId, string $by): int
+    {
+        $row = ['tuition_id' => $tuitionId, 'teacher_id' => $teacherId];
+        $cols = Schema::getColumnListing('assignments');
+        if (in_array('booked_by', $cols, true)) $row['booked_by'] = $by;
+        if (in_array('assignment_by', $cols, true)) $row['assignment_by'] = $by;
+        if (in_array('status', $cols, true)) $row['status'] = 'assigned';
+        if (in_array('date', $cols, true)) $row['date'] = now()->toDateString();
+        if (in_array('assigned_date', $cols, true)) $row['assigned_date'] = now();
+        if (in_array('created_at', $cols, true)) $row['created_at'] = now();
+        if (in_array('updated_at', $cols, true)) $row['updated_at'] = now();
+
+        return (int) DB::table('assignments')->insertGetId($row);
     }
 
     /** One assignment with its teacher, tuition and comment. */
@@ -363,7 +551,10 @@ class StaffController extends Controller
                 ->where('caller_type', 'agent')
                 ->where('caller_id', $user->id)
                 ->orderByDesc('id')->limit(50)->get();
-            return response()->json(['success' => true, 'call_logs' => $rows]);
+            return response()->json([
+                'success' => true,
+                'call_logs' => $this->attachRecordingUrls($rows, 'manage'),
+            ]);
         }
 
         if ($source === 'manage_admin') {
@@ -372,7 +563,10 @@ class StaffController extends Controller
             }
             $rows = DB::table('teacher_call_logs')
                 ->orderByDesc('id')->limit(50)->get();
-            return response()->json(['success' => true, 'call_logs' => $rows]);
+            return response()->json([
+                'success' => true,
+                'call_logs' => $this->attachRecordingUrls($rows, 'manage'),
+            ]);
         }
 
         // Call staff — unchanged from the first deploy.
@@ -385,11 +579,209 @@ class StaffController extends Controller
                 $q->where('staff_id', $user->id);
             }
             return response()->json([
-                'success' => true, 'call_logs' => $q->get(),
+                'success' => true,
+                'call_logs' => $this->attachRecordingUrls($q->get(), 'call'),
             ]);
         }
 
         return response()->json(['success' => true, 'call_logs' => []]);
+    }
+
+    /**
+     * Call recording proxy — GET /staff/call-logs/{id}/recording.
+     *
+     * A SIGNED route (no Sanctum token needed — the app opens the URL
+     * in an external player, which cannot send the Bearer token). The
+     * signed URL is issued by callLogs() above and expires after
+     * 30 minutes; sharing it later does nothing.
+     *
+     * Flow (mirrors the call panel's call_recording.php, which lives
+     * on call.bdtuition.com and needs an admin web session the app
+     * does not have): look the call up (Call DB call_logs for src=call,
+     * panel teacher_call_logs for src=manage), then POST the PBX
+     * get_recording.php with PBX_CALL_SECRET + guardian number +
+     * call time, and stream the .wav back.
+     *
+     * NO recording column exists anywhere — recordings live on the PBX
+     * (pbx.bdtuition.com) and are found by (guardian number, call
+     * time), exactly like the web panel does. When the PBX has no
+     * recording for the call this returns 404 with an honest message,
+     * and the app shows "No recording".
+     */
+    public function callRecording(Request $request, int $id)
+    {
+        $src = $request->query('src', 'call');
+        $phone = null;
+        $callTime = null;
+
+        if ($src === 'manage') {
+            if (! Schema::hasTable('teacher_call_logs')) {
+                return response()->json(['success' => false, 'message' => 'Call not found.'], 404);
+            }
+            $row = DB::table('teacher_call_logs')->where('id', $id)->first();
+            if (! $row) {
+                return response()->json(['success' => false, 'message' => 'Call not found.'], 404);
+            }
+            $phone = $row->phone ?? $row->guardian_number ?? $row->gurdian_number ?? null;
+            $callTime = $row->call_time ?? $row->created_at ?? null;
+        } else {
+            $callConn = config('staff.connection');
+            $schema = $callConn
+                ? Schema::connection($callConn)
+                : Schema::connection(config('database.default'));
+            if (! $schema->hasTable('call_logs')) {
+                return response()->json(['success' => false, 'message' => 'Call not found.'], 404);
+            }
+            $db = $callConn ? DB::connection($callConn) : DB::connection(config('database.default'));
+            $row = $db->table('call_logs')->where('id', $id)->first();
+            if (! $row) {
+                return response()->json(['success' => false, 'message' => 'Call not found.'], 404);
+            }
+            $phone = $row->phone ?? null;
+            $callTime = $row->call_time ?? null;
+        }
+
+        if (empty($phone) || empty($callTime)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No recording for this call.',
+            ], 404);
+        }
+
+        $base = $this->pbxBaseUrl();
+        $secret = config('staff.pbx_secret');
+        if (empty($base) || empty($secret)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Recordings are not configured on this server yet.',
+            ], 503);
+        }
+
+        try {
+            $response = Http::withoutVerifying()->timeout(30)->asForm()->post(
+                $base.'/get_recording.php',
+                [
+                    'secret' => $secret,
+                    'guardian_number' => (string) $phone,
+                    'call_time' => (string) $callTime,
+                ]
+            );
+        } catch (\Throwable $e) {
+            Log::warning('staff recording proxy failed', ['error' => $e->getMessage()]);
+            return response()->json([
+                'success' => false,
+                'message' => 'Could not reach the PBX. Try again.',
+            ], 502);
+        }
+
+        if ($response->status() === 404) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No recording for this call.',
+            ], 404);
+        }
+        if (! $response->successful()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Could not reach the PBX. Try again.',
+            ], 502);
+        }
+
+        return response($response->body(), 200)
+            ->header('Content-Type', 'audio/x-wav')
+            ->header('Content-Disposition', 'inline; filename="call-'.$id.'.wav"');
+    }
+
+    /**
+     * Attach `recording_url` (a 30-minute signed URL to callRecording(),
+     * or null) to call-log rows, plus `has_recording` / `disposition` /
+     * `billsec` when the PBX reports them.
+     *
+     * Availability comes from the PBX get_call_status.php batch check —
+     * the same call the web panel's calls.php makes — because no table
+     * has a recording column. If the PBX is not configured or does not
+     * answer, every row honestly gets recording_url = null ("No
+     * recording" in the app) instead of a dead link.
+     */
+    private function attachRecordingUrls($rows, string $src): array
+    {
+        $out = [];
+        $calls = [];
+        foreach ($rows as $row) {
+            $arr = (array) $row;
+            $phone = $arr['phone'] ?? $arr['guardian_number'] ?? $arr['gurdian_number'] ?? null;
+            $callTime = $arr['call_time'] ?? $arr['created_at'] ?? null;
+            $arr['recording_url'] = null;
+            $arr['has_recording'] = false;
+            if (! empty($phone) && ! empty($callTime)) {
+                $calls[] = [
+                    'id' => (int) $arr['id'],
+                    'guardian_number' => (string) $phone,
+                    'call_time' => (string) $callTime,
+                ];
+            }
+            $out[(int) $arr['id']] = $arr;
+        }
+
+        $statuses = $this->pbxRecordingStatuses($calls);
+        foreach ($statuses as $id => $st) {
+            if (! isset($out[(int) $id])) continue;
+            $has = ! empty($st['has_recording']);
+            $out[(int) $id]['has_recording'] = $has;
+            if (isset($st['disposition'])) $out[(int) $id]['disposition'] = $st['disposition'];
+            if (isset($st['billsec'])) $out[(int) $id]['billsec'] = $st['billsec'];
+            if ($has) {
+                $out[(int) $id]['recording_url'] = URL::temporarySignedRoute(
+                    'staff.call-recording',
+                    now()->addMinutes(30),
+                    ['id' => (int) $id, 'src' => $src]
+                );
+            }
+        }
+
+        return array_values($out);
+    }
+
+    /**
+     * Batch recording-availability check against the PBX
+     * (get_call_status.php), mirroring the call panel's calls.php.
+     * Returns results keyed by call id, or [] on any failure
+     * (unconfigured PBX, timeout, bad response) — never throws.
+     */
+    private function pbxRecordingStatuses(array $calls): array
+    {
+        if (empty($calls)) return [];
+        $base = $this->pbxBaseUrl();
+        $secret = config('staff.pbx_secret');
+        if (empty($base) || empty($secret)) return [];
+        try {
+            $response = Http::withoutVerifying()->timeout(8)->post(
+                $base.'/get_call_status.php',
+                ['secret' => $secret, 'calls' => $calls]
+            );
+            if (! $response->successful()) return [];
+            $decoded = $response->json();
+            return is_array($decoded['results'] ?? null) ? $decoded['results'] : [];
+        } catch (\Throwable $e) {
+            Log::warning('staff pbx status check failed', ['error' => $e->getMessage()]);
+            return [];
+        }
+    }
+
+    /**
+     * PBX base URL derived from PBX_CALL_URL (config/staff.php), e.g.
+     * https://pbx.bdtuition.com/call.php -> https://pbx.bdtuition.com.
+     * The recording/status endpoints live next to call.php on the PBX.
+     */
+    private function pbxBaseUrl(): ?string
+    {
+        $url = (string) config('staff.pbx_url', '');
+        if ($url === '') return null;
+        $parts = parse_url($url);
+        if (empty($parts['scheme']) || empty($parts['host'])) return null;
+        $base = $parts['scheme'].'://'.$parts['host'];
+        if (! empty($parts['port'])) $base .= ':'.$parts['port'];
+        return $base;
     }
 
     /**
@@ -560,7 +952,179 @@ class StaffController extends Controller
         }
         $rows = DB::table('guardian_tutor_requests')
             ->orderByDesc('id')->limit(50)->get();
-        return response()->json(['success' => true, 'requests' => $rows]);
+
+        // The request table only carries guardian_id — attach the
+        // guardian's name/phone from the guardians table so the app
+        // can show who asked (the old list returned neither).
+        $guardians = collect();
+        if (Schema::hasTable('guardians')) {
+            $guardians = DB::table('guardians')
+                ->whereIn('id', $rows->pluck('guardian_id')->filter()->unique()->all())
+                ->get(['id', 'name', 'phone'])
+                ->keyBy('id');
+        }
+        $result = $rows->map(function ($r) use ($guardians) {
+            $arr = (array) $r;
+            $g = $guardians->get($r->guardian_id ?? 0);
+            if ($g) {
+                $arr['guardian_name'] = $g->name ?? null;
+                $arr['guardian_phone'] = $g->phone ?? null;
+                $arr['phone'] = $g->phone ?? null;
+            }
+            return $arr;
+        });
+
+        return response()->json(['success' => true, 'requests' => $result]);
+    }
+
+    /**
+     * Approve a guardian tutor request: pending -> processing (staff
+     * accepted it and will find a tutor). Any staff group may approve.
+     */
+    public function guardianRequestApprove(Request $request, int $id)
+    {
+        $req = DB::table('guardian_tutor_requests')->where('id', $id)->first();
+        if (! $req) {
+            return response()->json(['success' => false, 'message' => 'Request not found.'], 404);
+        }
+        if (strtolower((string) ($req->status ?? '')) !== 'pending') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only a pending request can be approved.',
+            ], 422);
+        }
+        DB::table('guardian_tutor_requests')->where('id', $id)->update([
+            'status' => 'processing', 'updated_at' => now(),
+        ]);
+        return response()->json([
+            'success' => true,
+            'message' => 'Request approved — now processing.',
+        ]);
+    }
+
+    /**
+     * Reject a guardian tutor request: pending -> rejected. The
+     * 'rejected' value is new (the original statuses are
+     * pending/processing/done); the column is a plain string, so it
+     * stores fine, and the staff list shows it as-is.
+     */
+    public function guardianRequestReject(Request $request, int $id)
+    {
+        $req = DB::table('guardian_tutor_requests')->where('id', $id)->first();
+        if (! $req) {
+            return response()->json(['success' => false, 'message' => 'Request not found.'], 404);
+        }
+        if (strtolower((string) ($req->status ?? '')) !== 'pending') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only a pending request can be rejected.',
+            ], 422);
+        }
+        DB::table('guardian_tutor_requests')->where('id', $id)->update([
+            'status' => 'rejected', 'updated_at' => now(),
+        ]);
+        return response()->json([
+            'success' => true,
+            'message' => 'Request rejected.',
+        ]);
+    }
+
+    /**
+     * Assign a teacher to a guardian request: the request is copied
+     * into the main tuition pipeline (a real tuitions row — the
+     * migration comment for guardian_tutor_requests says exactly this
+     * is how requests feed the pipeline), the teacher is assigned
+     * (which sets that tuition Booked automatically), and the request
+     * becomes done. Any staff group may assign.
+     */
+    public function guardianRequestAssignTeacher(Request $request, int $id)
+    {
+        $validator = Validator::make($request->all(), [
+            'teacher_id' => 'required|integer',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false, 'message' => $validator->errors()->first(),
+            ], 422);
+        }
+        $req = DB::table('guardian_tutor_requests')->where('id', $id)->first();
+        if (! $req) {
+            return response()->json(['success' => false, 'message' => 'Request not found.'], 404);
+        }
+        $status = strtolower((string) ($req->status ?? ''));
+        if (! in_array($status, ['pending', 'processing'], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only a pending or processing request can be assigned a teacher.',
+            ], 422);
+        }
+        if (Schema::hasTable('teachers')
+            && ! DB::table('teachers')->where('id', $request->teacher_id)->exists()) {
+            return response()->json(['success' => false, 'message' => 'Teacher not found.'], 404);
+        }
+        if (! Schema::hasTable('tuitions') || ! Schema::hasTable('assignments')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Tuitions are not set up on this server yet.',
+            ], 503);
+        }
+
+        $guardian = null;
+        if (Schema::hasTable('guardians') && ! empty($req->guardian_id)) {
+            $guardian = DB::table('guardians')->where('id', $req->guardian_id)->first();
+        }
+
+        $tuition = $this->tuitionRowFromRequest($req, $guardian);
+        $tuitionId = DB::table('tuitions')->insertGetId($tuition);
+        $assignmentId = $this->insertAssignment(
+            (int) $tuitionId,
+            (int) $request->teacher_id,
+            $this->staffDisplayName($request)
+        );
+        DB::table('tuitions')->where('id', $tuitionId)
+            ->update(['status' => 'booked', 'updated_at' => now()]);
+        DB::table('guardian_tutor_requests')->where('id', $id)->update([
+            'status' => 'done', 'updated_at' => now(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Teacher assigned — tuition created and Booked.',
+            'tuition_id' => (int) $tuitionId,
+            'assignment_id' => $assignmentId,
+        ]);
+    }
+
+    /** Build a tuitions row from a guardian request (+ guardian record). */
+    private function tuitionRowFromRequest($req, $guardian): array
+    {
+        $wanted = [
+            'gurdian_name' => $guardian->name ?? null,
+            'gurdian_number' => $guardian->phone ?? null,
+            'class' => $req->student_class ?? null,
+            'prefered_subjects' => $req->subjects ?? null,
+            'city' => $req->city ?? null,
+            'area' => $req->area ?? null,
+            'tuition_address' => $req->address ?? null,
+            'tutor_requirement' => ! empty($req->preferred_tutor_gender)
+                ? 'Preferred tutor gender: '.$req->preferred_tutor_gender
+                : null,
+            'salary' => $req->budget ?? null,
+        ];
+        $cols = Schema::getColumnListing('tuitions');
+        $row = [];
+        foreach ($wanted as $col => $value) {
+            if (in_array($col, $cols, true) && $value !== null && $value !== '') {
+                $row[$col] = $value;
+            }
+        }
+        if (in_array('status', $cols, true)) $row['status'] = 'new';
+        if (in_array('tuition_code', $cols, true)) {
+            $row['tuition_code'] = 'app-'.now()->format('YmdHis');
+        }
+        if (in_array('created_at', $cols, true)) $row['created_at'] = now();
+        if (in_array('updated_at', $cols, true)) $row['updated_at'] = now();
+        return $row;
     }
 
     public function updateLeadStatus(Request $request, int $id)
@@ -712,6 +1276,340 @@ class StaffController extends Controller
         return response()->json(['success' => true, 'tuitions' => $rows]);
     }
 
+    /**
+     * Create a tuition from the app (staff-entered lead).
+     *
+     * Only the whitelisted fields below are written, and only into
+     * columns that actually exist. Status is always 'new' — staff
+     * cannot create a tuition already Booked/Cancelled, and this
+     * endpoint never accepts a status field at all.
+     *
+     * NOTE on tuition_code: the Manage website generates zone-based
+     * codes (e.g. sreenagar2bmA.tud17446) on import; the app cannot
+     * reproduce that scheme, so a staff-created tuition gets a
+     * placeholder code 'app-<timestamp>' when the column exists.
+     * Staff/admin can fix the code from the Manage website. The
+     * gurdian_serial is likewise left empty — the Call<->Manage link
+     * (serial_no) is created by the web import, not by the app.
+     */
+    public function createTuition(Request $request)
+    {
+        // Accept either spelling the panel uses (guardian_* / gurdian_*).
+        $request->merge([
+            'gurdian_name' => $request->input('gurdian_name', $request->input('guardian_name')),
+            'gurdian_number' => $request->input('gurdian_number', $request->input('guardian_number', $request->input('phone'))),
+            'prefered_subjects' => $request->input('prefered_subjects', $request->input('subjects')),
+            'tuition_address' => $request->input('tuition_address', $request->input('address')),
+        ]);
+        $validator = Validator::make($request->all(), [
+            'gurdian_name' => 'required|string|max:255',
+            'gurdian_number' => 'required|string|max:30',
+            'class' => 'nullable|string|max:100',
+            'medium' => 'nullable|string|max:100',
+            'prefered_subjects' => 'nullable|string|max:500',
+            'subjects' => 'nullable|string|max:500',
+            'city' => 'nullable|string|max:100',
+            'area' => 'nullable|string|max:255',
+            'tuition_address' => 'nullable|string|max:500',
+            'address' => 'nullable|string|max:500',
+            'salary' => 'nullable|string|max:50',
+            'preferred_university' => 'nullable|string|max:255',
+            'prefered_university' => 'nullable|string|max:255',
+            'tutor_requirement' => 'nullable|string|max:1000',
+            'other_requirements' => 'nullable|string|max:1000',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false, 'message' => $validator->errors()->first(),
+            ], 422);
+        }
+        if (! Schema::hasTable('tuitions')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Tuitions are not set up on this server yet.',
+            ], 503);
+        }
+
+        $row = $this->tuitionRowFromInput($request);
+        $cols = Schema::getColumnListing('tuitions');
+        if (in_array('status', $cols, true)) $row['status'] = 'new';
+        if (in_array('tuition_code', $cols, true)) {
+            $row['tuition_code'] = 'app-'.now()->format('YmdHis');
+        } elseif (in_array('code', $cols, true)) {
+            $row['code'] = 'app-'.now()->format('YmdHis');
+        }
+        if (in_array('created_at', $cols, true)) $row['created_at'] = now();
+        if (in_array('updated_at', $cols, true)) $row['updated_at'] = now();
+
+        $id = DB::table('tuitions')->insertGetId($row);
+        return response()->json([
+            'success' => true,
+            'message' => 'Tuition created.',
+            'tuition_id' => (int) $id,
+        ]);
+    }
+
+    /**
+     * Edit a tuition from the app. Same whitelist as createTuition;
+     * status and tuition_code are NEVER writable here (status changes
+     * go through updateLeadStatus / assignment / admin cancel approval).
+     */
+    public function updateTuition(Request $request, int $id)
+    {
+        // Accept either spelling the panel uses (guardian_* / gurdian_*).
+        $request->merge([
+            'gurdian_name' => $request->input('gurdian_name', $request->input('guardian_name')),
+            'gurdian_number' => $request->input('gurdian_number', $request->input('guardian_number', $request->input('phone'))),
+            'prefered_subjects' => $request->input('prefered_subjects', $request->input('subjects')),
+            'tuition_address' => $request->input('tuition_address', $request->input('address')),
+        ]);
+        $validator = Validator::make($request->all(), [
+            'gurdian_name' => 'sometimes|required|string|max:255',
+            'gurdian_number' => 'sometimes|required|string|max:30',
+            'class' => 'nullable|string|max:100',
+            'medium' => 'nullable|string|max:100',
+            'prefered_subjects' => 'nullable|string|max:500',
+            'subjects' => 'nullable|string|max:500',
+            'city' => 'nullable|string|max:100',
+            'area' => 'nullable|string|max:255',
+            'tuition_address' => 'nullable|string|max:500',
+            'address' => 'nullable|string|max:500',
+            'salary' => 'nullable|string|max:50',
+            'preferred_university' => 'nullable|string|max:255',
+            'prefered_university' => 'nullable|string|max:255',
+            'tutor_requirement' => 'nullable|string|max:1000',
+            'other_requirements' => 'nullable|string|max:1000',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false, 'message' => $validator->errors()->first(),
+            ], 422);
+        }
+        if (! DB::table('tuitions')->where('id', $id)->exists()) {
+            return response()->json(['success' => false, 'message' => 'Tuition not found.'], 404);
+        }
+
+        $row = $this->tuitionRowFromInput($request);
+        if (Schema::hasColumn('tuitions', 'updated_at')) {
+            $row['updated_at'] = now();
+        }
+        DB::table('tuitions')->where('id', $id)->update($row);
+        return response()->json([
+            'success' => true,
+            'message' => 'Tuition updated.',
+        ]);
+    }
+
+    /**
+     * Map the app's tuition fields onto the columns that actually
+     * exist. Accepts both spellings the panel uses
+     * (prefered_subjects / subjects, prefered_university /
+     * preferred_university, tuition_address / address) and writes the
+     * spelling the live table has.
+     */
+    private function tuitionRowFromInput(Request $request): array
+    {
+        $cols = Schema::getColumnListing('tuitions');
+        $row = [];
+        $map = [
+            'gurdian_name' => $request->input('gurdian_name', $request->input('guardian_name')),
+            'gurdian_number' => $request->input('gurdian_number', $request->input('guardian_number', $request->input('phone'))),
+            'class' => $request->input('class'),
+            'medium' => $request->input('medium'),
+            'prefered_subjects' => $request->input('prefered_subjects', $request->input('subjects')),
+            'city' => $request->input('city'),
+            'area' => $request->input('area'),
+            'tuition_address' => $request->input('tuition_address', $request->input('address')),
+            'salary' => $request->input('salary'),
+            'preferred_university' => $request->input('preferred_university', $request->input('prefered_university')),
+            'prefered_university' => $request->input('prefered_university', $request->input('preferred_university')),
+            'tutor_requirement' => $request->input('tutor_requirement'),
+            'other_requirements' => $request->input('other_requirements'),
+        ];
+        foreach ($map as $col => $value) {
+            if (in_array($col, $cols, true) && $value !== null && $value !== '') {
+                $row[$col] = $value;
+            }
+        }
+        return $row;
+    }
+
+    /**
+     * Approve a pending cancellation — MANAGE ADMIN ONLY.
+     *
+     * The office rule: Cancelled is set only on admin cancel approval,
+     * never by staff by hand (updateLeadStatus refuses it with 422,
+     * and the app hides the buttons from non-admins). Approving sets
+     * the assignment to cancelled and the linked tuition/lead to
+     * cancelled as well.
+     */
+    public function approveCancellation(Request $request, int $id)
+    {
+        if ($this->staffSource($request) !== 'manage_admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only a Manage admin can approve a cancellation.',
+            ], 403);
+        }
+        $assignment = $this->cancellationPendingAssignment($id);
+        if (! $assignment) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Assignment not found or no cancellation pending.',
+            ], 404);
+        }
+        $update = ['updated_at' => now()];
+        $cols = Schema::getColumnListing('assignments');
+        if (in_array('status', $cols, true)) $update['status'] = 'cancelled';
+        if (in_array('cancellation_pending', $cols, true)) $update['cancellation_pending'] = 0;
+        DB::table('assignments')->where('id', $id)->update($update);
+        if (! empty($assignment->tuition_id)) {
+            DB::table('tuitions')->where('id', $assignment->tuition_id)
+                ->update(['status' => 'cancelled', 'updated_at' => now()]);
+        }
+        return response()->json([
+            'success' => true,
+            'message' => 'Cancellation approved — assignment and lead are now Cancelled.',
+        ]);
+    }
+
+    /**
+     * Reject a pending cancellation — MANAGE ADMIN ONLY. The assignment
+     * goes back to assigned; the tuition stays Booked.
+     */
+    public function rejectCancellation(Request $request, int $id)
+    {
+        if ($this->staffSource($request) !== 'manage_admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only a Manage admin can reject a cancellation.',
+            ], 403);
+        }
+        $assignment = $this->cancellationPendingAssignment($id);
+        if (! $assignment) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Assignment not found or no cancellation pending.',
+            ], 404);
+        }
+        $update = ['updated_at' => now()];
+        $cols = Schema::getColumnListing('assignments');
+        if (in_array('status', $cols, true)) $update['status'] = 'assigned';
+        if (in_array('cancellation_pending', $cols, true)) $update['cancellation_pending'] = 0;
+        DB::table('assignments')->where('id', $id)->update($update);
+        return response()->json([
+            'success' => true,
+            'message' => 'Cancellation rejected — assignment stays active.',
+        ]);
+    }
+
+    /**
+     * The assignment row, but only when a cancellation is actually
+     * pending on it (status/flag/comment — same rule as the badge in
+     * assignmentDetail()). Returns null otherwise.
+     */
+    private function cancellationPendingAssignment(int $id)
+    {
+        if (! Schema::hasTable('assignments')) return null;
+        $a = DB::table('assignments')->where('id', $id)->first();
+        if (! $a) return null;
+        $status = strtolower((string) ($a->status ?? ''));
+        $comment = (string) ($a->comment ?? $a->comments ?? $a->remarks ?? '');
+        $pending = str_contains($status, 'cancellation pending')
+            || str_contains($status, 'cancel_pending')
+            || (isset($a->cancellation_pending) && (bool) $a->cancellation_pending)
+            || str_contains(strtolower($comment), 'cancellation pending');
+        return $pending ? $a : null;
+    }
+
+    /**
+     * Staff schedules a demo — POST /staff/demos.
+     *
+     * Reuses the teacher flow (POST /demo/schedule): the row goes into
+     * demo_schedules, the guardian OTP is auto-sent 2 hours before
+     * scheduled_at by the existing cron, and the demo shows up in the
+     * staff demos list. Only columns that actually exist are written.
+     *
+     * NOTE: `status` is deliberately NOT set — the teacher endpoint's
+     * initial status value is not in this repo, and guessing an enum
+     * value could fail the insert. The server default applies; verify
+     * the stored status after the first deploy.
+     */
+    public function scheduleDemo(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'teacher_id' => 'required|integer',
+            'tuition_id' => 'nullable|integer',
+            'assignment_id' => 'nullable|integer',
+            'scheduled_at' => 'required|date',
+            'guardian_lat' => 'nullable|numeric',
+            'guardian_lng' => 'nullable|numeric',
+            'teacher_lat' => 'nullable|numeric',
+            'teacher_lng' => 'nullable|numeric',
+            'notes' => 'nullable|string|max:1000',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false, 'message' => $validator->errors()->first(),
+            ], 422);
+        }
+        if (empty($request->tuition_id) && empty($request->assignment_id)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pick a tuition (or an assignment) for the demo.',
+            ], 422);
+        }
+        if (! Schema::hasTable('demo_schedules')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Demo scheduling is not set up on this server yet.',
+            ], 503);
+        }
+        if (Schema::hasTable('teachers')
+            && ! DB::table('teachers')->where('id', $request->teacher_id)->exists()) {
+            return response()->json(['success' => false, 'message' => 'Teacher not found.'], 404);
+        }
+        if (! empty($request->tuition_id)
+            && ! DB::table('tuitions')->where('id', $request->tuition_id)->exists()) {
+            return response()->json(['success' => false, 'message' => 'Tuition not found.'], 404);
+        }
+        if (! empty($request->assignment_id)
+            && Schema::hasTable('assignments')
+            && ! DB::table('assignments')->where('id', $request->assignment_id)->exists()) {
+            return response()->json(['success' => false, 'message' => 'Assignment not found.'], 404);
+        }
+
+        $cols = Schema::getColumnListing('demo_schedules');
+        $row = [];
+        $wanted = [
+            'teacher_id' => (int) $request->teacher_id,
+            'tutor_id' => (int) $request->teacher_id,
+            'tuition_id' => $request->tuition_id ? (int) $request->tuition_id : null,
+            'assignment_id' => $request->assignment_id ? (int) $request->assignment_id : null,
+            'scheduled_at' => $request->scheduled_at,
+            'guardian_lat' => $request->guardian_lat,
+            'guardian_lng' => $request->guardian_lng,
+            'teacher_lat' => $request->teacher_lat,
+            'teacher_lng' => $request->teacher_lng,
+            'notes' => $request->notes,
+            'scheduled_by' => $this->staffDisplayName($request),
+        ];
+        foreach ($wanted as $col => $value) {
+            if (in_array($col, $cols, true) && $value !== null && $value !== '') {
+                $row[$col] = $value;
+            }
+        }
+        if (in_array('created_at', $cols, true)) $row['created_at'] = now();
+        if (in_array('updated_at', $cols, true)) $row['updated_at'] = now();
+
+        $id = DB::table('demo_schedules')->insertGetId($row);
+        return response()->json([
+            'success' => true,
+            'message' => 'Demo scheduled.',
+            'demo_id' => (int) $id,
+        ]);
+    }
+
     public function teachers(Request $request)
     {
         if (! Schema::hasTable('teachers')) {
@@ -803,6 +1701,17 @@ class StaffController extends Controller
     private function existingColumns(string $table, array $wanted): array
     {
         $have = Schema::getColumnListing($table);
+        $cols = array_values(array_unique(array_intersect($wanted, $have)));
+        return empty($cols) ? ['*'] : $cols;
+    }
+
+    /** Same as existingColumns(), but on a named connection ('' = default). */
+    private function existingColumnsOnConnection(?string $conn, string $table, array $wanted): array
+    {
+        $schema = $conn
+            ? Schema::connection($conn)
+            : Schema::connection(config('database.default'));
+        $have = $schema->getColumnListing($table);
         $cols = array_values(array_unique(array_intersect($wanted, $have)));
         return empty($cols) ? ['*'] : $cols;
     }

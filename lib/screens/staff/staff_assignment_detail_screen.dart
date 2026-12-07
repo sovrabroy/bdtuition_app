@@ -29,11 +29,54 @@ class _StaffAssignmentDetailScreenState
   Map<String, dynamic>? _assignment;
   bool _loading = true;
   String? _error;
+  bool _deciding = false;
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  Future<void> _decideCancellation(bool approve) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(approve
+            ? 'Approve this cancellation?'
+            : 'Reject this cancellation?'),
+        content: Text(approve
+            ? 'The assignment and the lead will both become Cancelled.'
+            : 'The assignment stays active and the lead stays Booked.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(approve ? 'Approve' : 'Reject')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _deciding = true);
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final res = approve
+        ? await staff.approveCancellation(widget.assignmentId)
+        : await staff.rejectCancellation(widget.assignmentId);
+    if (!mounted) return;
+    setState(() => _deciding = false);
+    final success = res['success'] == true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(res['message']?.toString() ??
+            (success
+                ? 'Done'
+                : 'Could not decide the cancellation')),
+        backgroundColor:
+            success ? AppTheme.successColor : AppTheme.errorColor,
+      ),
+    );
+    if (success) _load();
   }
 
   Future<void> _load() async {
@@ -151,11 +194,61 @@ class _StaffAssignmentDetailScreenState
                       ),
                       if (cancelPending) ...[
                         const SizedBox(height: AppTheme.gapMd),
-                        const Text(
-                          'This assignment has a cancellation pending. Only '
-                          'an admin can approve the cancellation.',
-                          style: TextStyle(
-                              color: AppTheme.slate, fontSize: 12),
+                        Consumer<StaffProvider>(
+                          builder: (context, staff, _) {
+                            // Admin-only: agents and Call staff never see
+                            // these buttons, and the backend returns 403
+                            // for them too.
+                            if (!staff.isAdmin) {
+                              return const Text(
+                                'This assignment has a cancellation pending. Only '
+                                'an admin can approve the cancellation.',
+                                style: TextStyle(
+                                    color: AppTheme.slate, fontSize: 12),
+                              );
+                            }
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'This assignment has a cancellation pending.',
+                                  style: TextStyle(
+                                      color: AppTheme.slate, fontSize: 12),
+                                ),
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: LoadingButton(
+                                        label: 'Approve Cancellation',
+                                        loading: _deciding,
+                                        onPressed: () =>
+                                            _decideCancellation(true),
+                                        icon: Icons.check_circle_outline,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        onPressed: _deciding
+                                            ? null
+                                            : () =>
+                                                _decideCancellation(false),
+                                        icon: const Icon(
+                                            Icons.cancel_outlined,
+                                            size: 18),
+                                        label:
+                                            const Text('Reject'),
+                                        style: OutlinedButton.styleFrom(
+                                            minimumSize:
+                                                const Size(0, 48)),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            );
+                          },
                         ),
                       ],
                     ],

@@ -16,10 +16,20 @@ use Illuminate\Support\Facades\Route;
 // Staff: public auth (no token needed)
 Route::post('/staff/login', [\App\Http\Controllers\Api\StaffAuthController::class, 'login']);
 
+// Call recording playback: a SIGNED route, not Sanctum — the app opens
+// the URL in an external audio player, which cannot send the Bearer
+// token. The signed URL is issued by GET /staff/call-logs (30 minutes)
+// and verified by Laravel's `signed` middleware. See
+// StaffController::callRecording().
+Route::get('/staff/call-logs/{id}/recording', [\App\Http\Controllers\Api\StaffController::class, 'callRecording'])
+    ->middleware('signed')
+    ->name('staff.call-recording');
+
 // Staff: authenticated (Sanctum token required)
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/staff/logout',  [\App\Http\Controllers\Api\StaffAuthController::class, 'logout']);
     Route::get('/staff/profile',  [\App\Http\Controllers\Api\StaffAuthController::class, 'profile']);
+    Route::post('/staff/change-password', [\App\Http\Controllers\Api\StaffAuthController::class, 'changePassword']);
 
     Route::get('/staff/dashboard',  [\App\Http\Controllers\Api\StaffController::class, 'dashboard']);
     Route::get('/staff/leads',      [\App\Http\Controllers\Api\StaffController::class, 'leads']);
@@ -29,16 +39,32 @@ Route::middleware('auth:sanctum')->group(function () {
     // Call side: masked click-to-call (Issabel bridge) + tuition approval.
     Route::post('/staff/leads/{id}/call',    [\App\Http\Controllers\Api\StaffController::class, 'callLead']);
     Route::post('/staff/leads/{id}/approve', [\App\Http\Controllers\Api\StaffController::class, 'approveLead']);
+    // Real Call-DB leads (mohaqtzn_call.leads) — separate from the
+    // Manage tuitions above — plus masked calling for them.
+    Route::get('/staff/call-leads',       [\App\Http\Controllers\Api\StaffController::class, 'callLeads']);
+    Route::post('/staff/call-leads/{id}/call', [\App\Http\Controllers\Api\StaffController::class, 'callCallLead']);
     // Manage side: assignments (creating one auto-sets the lead Booked).
     Route::get('/staff/assignments', [\App\Http\Controllers\Api\StaffController::class, 'assignments']);
     Route::post('/staff/assignments', [\App\Http\Controllers\Api\StaffController::class, 'createAssignment']);
     Route::get('/staff/assignments/{id}', [\App\Http\Controllers\Api\StaffController::class, 'assignmentDetail']);
+    // Cancellation decisions — admin only (the controller returns 403
+    // for Manage agents and Call staff).
+    Route::post('/staff/assignments/{id}/cancellation/approve', [\App\Http\Controllers\Api\StaffController::class, 'approveCancellation']);
+    Route::post('/staff/assignments/{id}/cancellation/reject', [\App\Http\Controllers\Api\StaffController::class, 'rejectCancellation']);
     Route::get('/staff/tuitions',    [\App\Http\Controllers\Api\StaffController::class, 'tuitions']);
+    Route::post('/staff/tuitions',    [\App\Http\Controllers\Api\StaffController::class, 'createTuition']);
+    Route::put('/staff/tuitions/{id}', [\App\Http\Controllers\Api\StaffController::class, 'updateTuition']);
     Route::get('/staff/teachers',    [\App\Http\Controllers\Api\StaffController::class, 'teachers']);
     Route::get('/staff/call-logs',   [\App\Http\Controllers\Api\StaffController::class, 'callLogs']);
     Route::get('/staff/demos',       [\App\Http\Controllers\Api\StaffController::class, 'demos']);
+    // Staff schedules a demo (same demo_schedules table as the teacher
+    // POST /demo/schedule flow).
+    Route::post('/staff/demos',       [\App\Http\Controllers\Api\StaffController::class, 'scheduleDemo']);
     // Teacher check-ins synced from the app (Fix 1, staff side): server-
     // computed genuine-visit flag per row. ?demo_id=… / ?tuition_id=…
     Route::get('/staff/check-ins',   [\App\Http\Controllers\Api\StaffController::class, 'checkIns']);
     Route::get('/staff/guardian-requests', [\App\Http\Controllers\Api\StaffController::class, 'guardianRequests']);
+    Route::post('/staff/guardian-requests/{id}/approve', [\App\Http\Controllers\Api\StaffController::class, 'guardianRequestApprove']);
+    Route::post('/staff/guardian-requests/{id}/reject', [\App\Http\Controllers\Api\StaffController::class, 'guardianRequestReject']);
+    Route::post('/staff/guardian-requests/{id}/assign-teacher', [\App\Http\Controllers\Api\StaffController::class, 'guardianRequestAssignTeacher']);
 });

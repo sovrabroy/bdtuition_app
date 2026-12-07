@@ -51,14 +51,34 @@ class ApiConfig {
   static String staffLeadApprove(int id) => '/staff/leads/$id/approve';
   static const String staffAssignments = '/staff/assignments';
   static String staffAssignmentDetail(int id) => '/staff/assignments/$id';
+  // Cancellation decisions — admin only (backend returns 403 otherwise).
+  static String staffAssignmentCancellationApprove(int id) =>
+      '/staff/assignments/$id/cancellation/approve';
+  static String staffAssignmentCancellationReject(int id) =>
+      '/staff/assignments/$id/cancellation/reject';
   static const String staffTuitions = '/staff/tuitions';
+  static String staffTuitionDetail(int id) => '/staff/tuitions/$id';
+  // Real Call-DB leads (mohaqtzn_call.leads) — separate from the Manage
+  // tuitions in staffLeads above. Statuses: New / Called / Interested /
+  // Follow Up. ?status=… and ?search=… supported.
+  static const String staffCallLeads = '/staff/call-leads';
+  static String staffCallLeadCall(int id) => '/staff/call-leads/$id/call';
   static const String staffTeachers = '/staff/teachers';
   static const String staffCallLogs = '/staff/call-logs';
   static const String staffDemos = '/staff/demos';
+  // Staff schedules a demo: POST /staff/demos (same path as the GET list).
+  // Change password (current + new + confirmation; agents stay plaintext).
+  static const String staffChangePassword = '/staff/change-password';
   // Staff view of teacher check-ins (server-computed genuine-visit flag).
   // Optional query: ?demo_id=… or ?tuition_id=…
   static const String staffCheckIns = '/staff/check-ins';
   static const String staffGuardianRequests = '/staff/guardian-requests';
+  static String staffGuardianRequestApprove(int id) =>
+      '/staff/guardian-requests/$id/approve';
+  static String staffGuardianRequestReject(int id) =>
+      '/staff/guardian-requests/$id/reject';
+  static String staffGuardianRequestAssignTeacher(int id) =>
+      '/staff/guardian-requests/$id/assign-teacher';
   // Masked click-to-call: backend originates the call via Issabel (Asterisk).
   // The guardian number never comes to the app — the teacher only triggers a
   // call and their own phone rings, then gets bridged to the guardian.
@@ -84,6 +104,20 @@ class ApiConfig {
 
   // FCM
   static const String fcmToken = '/fcm-token';
+
+  // In-app notifications inbox (messaging_backend/). Server stores one row
+  // per push in teacher_notifications; the app lists them here instead of
+  // relying on the OS tray, which the user may have cleared.
+  static const String notifications = '/notifications';
+  static const String notificationsUnreadCount =
+      '/notifications/unread-count';
+  static String notificationRead(int id) => '/notifications/$id/read';
+
+  // In-app chat — one thread per tuition (messaging_backend/).
+  // Same routes serve teacher / guardian / staff: the server derives
+  // sender_type from the Sanctum token (teacher | guardian | staff).
+  static String tuitionMessages(int tuitionId) =>
+      '/tuitions/$tuitionId/messages';
 
   // Demo verification (OTP anti-fraud). Everything is stored server-side so the
   // admin panel can audit; nothing is device-only.

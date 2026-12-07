@@ -5,10 +5,12 @@ import '../../providers/staff_provider.dart';
 import '../../widgets/premium.dart';
 import 'staff_home_screen.dart';
 
-/// Staff login. Uses the staff's existing call-panel credentials
-/// (username/email/phone + password) — the app creates NO staff account
-/// and stores NO password. Until the staff backend is deployed
-/// (staff_backend/) the API answers 404 and the error is shown honestly.
+/// Staff login. ONE login for BOTH staff groups — Manage staff
+/// (agents/admin, the main staff) and Call staff — with their existing
+/// website credentials (username/email/phone + password). The app
+/// creates NO staff account and stores NO password. Until the staff
+/// backend is deployed (staff_backend/) the API answers 404 and the
+/// error is shown honestly.
 class StaffLoginScreen extends StatefulWidget {
   const StaffLoginScreen({super.key});
 
@@ -89,8 +91,10 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                   ),
                   const SizedBox(height: AppTheme.gapSm),
                   Text(
-                    'Sign in with your call-panel staff account to work leads, '
-                    'call guardians and see assignments.',
+                    'Sign in with your staff account — Manage staff '
+                    '(agents / admin) and Call staff both use this one '
+                    'login — to work leads, call guardians and see '
+                    'assignments.',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
@@ -136,8 +140,8 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                   const SizedBox(height: 24),
                   const Text(
                     'No staff account? Ask the BDTuition admin to create one '
-                    'in the call panel — staff accounts are not created from '
-                    'this app.',
+                    'in the Manage panel (agent) or the call panel — staff '
+                    'accounts are not created from this app.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: AppTheme.slate, fontSize: 13),
                   ),

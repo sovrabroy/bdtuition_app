@@ -17,6 +17,36 @@ request/response shapes (`{login, password}` → `{success, token, guardian|staf
 
 ## Confirmed live 8 Dec 2026 (SSH port 1157, Rupsha)
 
+### UNIFIED staff login — Call staff + Manage staff, one login
+Manage staff are the MAIN staff. One `/staff/login` now accepts both
+groups (resolution order: Manage Agent → Manage Admin → Call Staff;
+first password that verifies wins; if the same password verifies in
+more than one source, Manage wins). Response tags `staff.source`
+(`manage_agent` / `manage_admin` / `call`).
+
+| Group | Table / database | Count | Password |
+|---|---|---|---|
+| Manage Agent | `agents`, panel DB (`mohaqtzn_wp37`) | 83 (82 agent + 1 super_agent), all Active | **PLAINTEXT** — Manage web compares plainly; NEVER re-hash |
+| Manage Admin | `admin`, panel DB | 1 (`b-tuition`, ext 1111) | bcrypt, 60-char |
+| Call Staff | `users`, call DB (`mohaqtzn_call`) | 11 active (ext 1111–1127) | bcrypt, 60-char |
+
+- Agents columns: `id, name, phone_number, username, chatwoot_user_id,
+  password, status, role, date, extension`. Admin columns: `id,
+  username, password, extension`. Panel DB's own `users` table is
+  empty (0 rows) — not staff.
+- 9 usernames exist in BOTH Call users and Agents (arko, siam, enayet,
+  shahidul, ifran, maruf, jiyad, raisul, mehedi) — such a person logs
+  in with whichever of their passwords they type.
+- Call logs are per-group and never leak: Call staff read call-DB
+  `call_logs` by `staff_id`; Manage agents read panel-DB
+  `teacher_call_logs` by `caller_type='agent'` + `caller_id` (41 rows);
+  Manage admin reads all `teacher_call_logs` (2,352 rows). Extensions
+  are shared between people, so extension is NEVER used as the filter.
+- Assignments now record `booked_by` / `assignment_by` (the column is
+  NOT NULL — the app previously omitted it). Call notes record
+  `staff_source` so a Call id and an Agent id can never be confused.
+
+### Call staff (as before)
 Staff accounts are the call panel's **`users` table in database
 `mohaqtzn_call`** — NOT a `staff` table, and NOT in the panel database
 (`mohaqtzn_wp37`, which has its own Laravel `users` table). Columns:

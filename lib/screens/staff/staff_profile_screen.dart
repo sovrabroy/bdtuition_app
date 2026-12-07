@@ -113,8 +113,11 @@ class _StaffProfileScreenState extends State<StaffProfileScreen> {
                     _row(Icons.person_outline, 'Name', s['name']),
                     _row(Icons.badge_outlined, 'Username', s['username']),
                     _row(Icons.email_outlined, 'Email', s['email']),
-                    _row(Icons.phone_outlined, 'Phone', s['phone']),
+                    _row(Icons.phone_outlined, 'Phone',
+                        s['phone'] ?? s['phone_number']),
                     _row(Icons.work_outline, 'Role', s['role']),
+                    _row(Icons.group_outlined, 'Staff group',
+                        _sourceLabel(s['source'])),
                     _row(Icons.phone_in_talk_outlined, 'Extension',
                         s['extension']),
                   ],
@@ -138,6 +141,21 @@ class _StaffProfileScreenState extends State<StaffProfileScreen> {
         );
       },
     );
+  }
+
+  /// Which staff group this login came from (backend tags it in
+  /// `staff.source`): Manage agents are the main staff.
+  String _sourceLabel(dynamic source) {
+    switch (source?.toString()) {
+      case 'manage_agent':
+        return 'Manage Staff — Agent';
+      case 'manage_admin':
+        return 'Manage Staff — Admin';
+      case 'call':
+        return 'Call Staff';
+      default:
+        return 'Staff';
+    }
   }
 
   Widget _row(IconData icon, String label, dynamic value) {

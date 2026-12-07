@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Api\StaffAuthController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -31,6 +32,19 @@ class StaffController extends Controller
     /** Statuses staff may set by hand from the app. */
     private array $manualStatuses = ['new', 'contacted', 'available', 'pending'];
 
+    /** Which staff group the token's user came from. */
+    private function staffSource(Request $request): string
+    {
+        return StaffAuthController::sourceOf($request->user());
+    }
+
+    /** Display name for audit fields (booked_by / caller_name). */
+    private function staffDisplayName(Request $request): string
+    {
+        $u = $request->user();
+        return (string) ($u->name ?? $u->username ?? 'Staff');
+    }
+
     public function dashboard(Request $request)
     {
         $counts = [
@@ -43,6 +57,11 @@ class StaffController extends Controller
             'total_tuitions' => $this->count('tuitions'),
             'total_teachers' => $this->count('teachers'),
             'total_guardian_requests' => $this->count('guardian_tutor_requests'),
+            // Both staff groups, so the app can show who is who.
+            'total_manage_agents' => $this->count('agents'),
+            'total_call_staff' => $this->countOnConnection(
+                config('staff.connection'), config('staff.table', 'staff')
+            ),
         ];
 
         return response()->json([
@@ -259,6 +278,12 @@ class StaffController extends Controller
 
         $row = ['tuition_id' => $request->tuition_id, 'teacher_id' => $request->teacher_id];
         $cols = Schema::getColumnListing('assignments');
+        // booked_by is NOT NULL on this table and the Manage website
+        // always records who booked (agent name). Record the app staff
+        // member the same way, whichever staff group they came from.
+        $by = $this->staffDisplayName($request);
+        if (in_array('booked_by', $cols, true)) $row['booked_by'] = $by;
+        if (in_array('assignment_by', $cols, true)) $row['assignment_by'] = $by;
         if (in_array('status', $cols, true)) $row['status'] = 'assigned';
         if (in_array('date', $cols, true)) $row['date'] = now()->toDateString();
         if (in_array('assigned_date', $cols, true)) $row['assigned_date'] = now();
@@ -310,48 +335,61 @@ class StaffController extends Controller
     }
 
     /**
-     * Staff's own call history. The REAL call logs live in the CALL
-     * database (call_logs table, staff_id + lead_id + extension +
-     * call_time + status) — checked first when STAFF_DB_CONNECTION
-     * is set. There is no recording column in that table (recordings
-     * live on the PBX), so recording_url stays null and the app shows
-     * "No recording" honestly. Falls back to whichever call-log table
-     * the panel database itself can see.
+     * Staff's own call history — per staff group, because the two
+     * groups' calls live in DIFFERENT tables and must never leak
+     * across people:
+     *
+     * - Call staff: the CALL database `call_logs` table, filtered by
+     *   that call user's id (staff_id). No recording column there
+     *   (recordings live on the PBX), so recording_url stays null and
+     *   the app shows "No recording" honestly.
+     * - Manage Agent: the panel database `teacher_call_logs` table,
+     *   filtered by caller_type='agent' AND caller_id = agent id —
+     *   exactly how the Manage website's Staff Call Logs page scopes
+     *   it. Extensions are shared between people (several agents use
+     *   1112, 1113, …), so extension must NEVER be used as the filter.
+     * - Manage Admin: all teacher_call_logs (the web admin sees all).
      */
     public function callLogs(Request $request)
     {
+        $source = $this->staffSource($request);
+        $user = $request->user();
+
+        if ($source === 'manage_agent') {
+            if (! Schema::hasTable('teacher_call_logs')) {
+                return response()->json(['success' => true, 'call_logs' => []]);
+            }
+            $rows = DB::table('teacher_call_logs')
+                ->where('caller_type', 'agent')
+                ->where('caller_id', $user->id)
+                ->orderByDesc('id')->limit(50)->get();
+            return response()->json(['success' => true, 'call_logs' => $rows]);
+        }
+
+        if ($source === 'manage_admin') {
+            if (! Schema::hasTable('teacher_call_logs')) {
+                return response()->json(['success' => true, 'call_logs' => []]);
+            }
+            $rows = DB::table('teacher_call_logs')
+                ->orderByDesc('id')->limit(50)->get();
+            return response()->json(['success' => true, 'call_logs' => $rows]);
+        }
+
+        // Call staff — unchanged from the first deploy.
         $callConn = config('staff.connection');
         if ($callConn && Schema::connection($callConn)->hasTable('call_logs')) {
             $q = DB::connection($callConn)->table('call_logs')
                 ->orderByDesc('id')->limit(50);
             $cols = Schema::connection($callConn)->getColumnListing('call_logs');
-            if (in_array('staff_id', $cols, true) && $request->user()) {
-                $q->where('staff_id', $request->user()->id);
+            if (in_array('staff_id', $cols, true) && $user) {
+                $q->where('staff_id', $user->id);
             }
             return response()->json([
                 'success' => true, 'call_logs' => $q->get(),
             ]);
         }
 
-        $table = null;
-        foreach (['call_logs', 'staff_call_logs', 'teacher_call_logs'] as $t) {
-            if (Schema::hasTable($t)) { $table = $t; break; }
-        }
-        if ($table === null) {
-            return response()->json(['success' => true, 'call_logs' => []]);
-        }
-        $q = DB::table($table)->orderByDesc('id')->limit(50);
-        $cols = Schema::getColumnListing($table);
-        if (in_array('staff_id', $cols, true) && $request->user()) {
-            $q->where('staff_id', $request->user()->id);
-        } elseif (in_array('teacher_id', $cols, true) && $request->user()) {
-            // Staff call logs recorded under the teacher_call_logs table
-            // are not this staff member's — do not leak other people's.
-            $q->whereRaw('1 = 0');
-        }
-        return response()->json([
-            'success' => true, 'call_logs' => $q->get(),
-        ]);
+        return response()->json(['success' => true, 'call_logs' => []]);
     }
 
     /** Scheduled demo/visit verifications, when a demo table exists. */
@@ -445,13 +483,19 @@ class StaffController extends Controller
             ], 404);
         }
 
-        DB::table('staff_call_notes')->insert([
+        // staff_source disambiguates the id: a Call user id and a
+        // Manage agent id live in different tables and can collide.
+        $note = [
             'tuition_id' => $id,
             'staff_id' => $request->user()->id,
             'note' => $request->note,
             'created_at' => now(),
             'updated_at' => now(),
-        ]);
+        ];
+        if (Schema::hasColumn('staff_call_notes', 'staff_source')) {
+            $note['staff_source'] = $this->staffSource($request);
+        }
+        DB::table('staff_call_notes')->insert($note);
 
         return response()->json([
             'success' => true,
@@ -538,32 +582,68 @@ class StaffController extends Controller
 
     // ---- helpers ----------------------------------------------------------
 
-    /** Best-effort audit row for a staff call. Returns the log id or null. */
+    /**
+     * Best-effort audit row for a staff call. Returns the log id or
+     * null. Written to the table that staff group actually uses, with
+     * its own identity — never an unattributed row:
+     * - Call staff → call DB `call_logs` (staff_id + phone + call_time).
+     * - Manage agent/admin → panel DB `teacher_call_logs`
+     *   (caller_type + caller_id + caller_name), the same table the
+     *   Manage website's Staff Call Logs page reads.
+     */
     private function logCall(Request $request, int $tuitionId, string $guardianNumber, string $status): ?int
     {
-        foreach (['call_logs', 'staff_call_logs', 'teacher_call_logs'] as $table) {
-            if (! Schema::hasTable($table)) continue;
-            try {
-                $cols = Schema::getColumnListing($table);
-                $row = [];
-                if (in_array('staff_id', $cols, true)) $row['staff_id'] = $request->user()?->id;
-                if (in_array('tuition_id', $cols, true)) $row['tuition_id'] = $tuitionId;
-                if (in_array('guardian_number', $cols, true)) $row['guardian_number'] = $guardianNumber;
-                if (in_array('status', $cols, true)) $row['status'] = $status;
-                if (in_array('created_at', $cols, true)) $row['created_at'] = now();
-                if (in_array('updated_at', $cols, true)) $row['updated_at'] = now();
-                if (empty($row)) return null;
-                return (int) DB::table($table)->insertGetId($row);
-            } catch (\Throwable $e) {
+        $user = $request->user();
+        $source = $this->staffSource($request);
+        try {
+            if ($source === 'call') {
+                $callConn = config('staff.connection');
+                if ($callConn && Schema::connection($callConn)->hasTable('call_logs')) {
+                    return (int) DB::connection($callConn)->table('call_logs')->insertGetId([
+                        'staff_id' => $user?->id,
+                        'phone' => $guardianNumber,
+                        'call_time' => now(),
+                        'status' => $status,
+                    ]);
+                }
                 return null;
             }
+
+            if (! Schema::hasTable('teacher_call_logs')) {
+                return null;
+            }
+            return (int) DB::table('teacher_call_logs')->insertGetId([
+                'tuition_id' => $tuitionId,
+                'caller_id' => $user?->id,
+                'caller_type' => $source === 'manage_admin' ? 'admin' : 'agent',
+                'caller_name' => $this->staffDisplayName($request),
+                'guardian_number' => $guardianNumber,
+                'status' => $status,
+                'created_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+            return null;
         }
-        return null;
     }
 
     private function count(string $table): int
     {
         return Schema::hasTable($table) ? (int) DB::table($table)->count() : 0;
+    }
+
+    /** Count a table on a named connection ('' = default). */
+    private function countOnConnection(?string $conn, string $table): int
+    {
+        try {
+            $schema = $conn ? Schema::connection($conn) : Schema::connection(config('database.default'));
+            if (! $schema->hasTable($table)) {
+                return 0;
+            }
+            $db = $conn ? DB::connection($conn) : DB::connection(config('database.default'));
+            return (int) $db->table($table)->count();
+        } catch (\Throwable $e) {
+            return 0;
+        }
     }
 
     private function countWhere(string $table, string $col, string $value): int

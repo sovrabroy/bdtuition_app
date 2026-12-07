@@ -8,34 +8,32 @@
 
 ---
 
-## ⚠️ Deploy-এর আগে ২টা জিনিস Sourav-কে confirm করতেই হবে
+## ⚠️ একটাই login — Call staff + Manage staff (দুই দলই)
 
-### Check 1 — Staff টেবিলের আসল নাম কী?
-Staff login **আগের call panel-এর staff account** দিয়েই হবে — এই প্যাকেজে
+Staff login **আগের দুই panel-এর staff account** দিয়েই হবে — এই প্যাকেজে
 কোনো নতুন staff account বা staff টেবিল বানানো হয় না, কোনো password-ও
-বসানো হয় না।
+বসানো হয় না। Manage staff-ই **main staff**।
 
-**CONFIRMED LIVE 8 Dec 2026:** staff account হলো call panel-এর
-**`users` টেবিল, `mohaqtzn_call` database-এ** — `STAFF_TABLE=users`,
-`STAFF_DB_CONNECTION=call` বসান। Panel database-এর নিজের `users`
-টেবিলটা আলাদা — ওটা staff নয়।
+**CONFIRMED LIVE 8 Dec 2026 (Rupsha, SSH দিয়ে দেখা):**
 
-- টেবিলটা যদি **call database-এ** থাকে (panel database-এ নয়), তাহলে
-  `config/database.php`-এ ওই database-এর একটা দ্বিতীয় connection বানিয়ে
-  `.env`-এ `STAFF_DB_CONNECTION=call` বসাতে হবে।
-- Password কোন কলামে আছে, সেটা `STAFF_PASSWORD_COLUMN` (ডিফল্ট `password`)।
-- Login-এ username / email / phone — যেটা টেবিলে আছে, সেটাই মিলিয়ে দেখা হবে।
+| দল | টেবিল / database | সংখ্যা | password |
+|---|---|---|---|
+| **Manage Agent** | `agents`, panel DB (`mohaqtzn_wp37`) | ৮৩ জন (৮২ agent + ১ super_agent), সবাই Active | **plain text** — Manage website নিজেই plain মিলিয়ে login করে, তাই এটা কখনো bcrypt-এ বদলানো যাবে না |
+| **Manage Admin** | `admin`, panel DB | ১ জন (`b-tuition`, ext 1111) | bcrypt (৬০ char) |
+| **Call Staff** | `users`, call DB (`mohaqtzn_call`) — `STAFF_TABLE=users`, `STAFF_DB_CONNECTION=call` | ১১ জন active | bcrypt (৬০ char) |
 
-**এই নামটা না মিললে staff login 503 দেবে** ("Staff accounts are not set up
-on this server yet") — অ্যাপ কখনো ভুয়া login দেখাবে না।
+- ৯টা username দুই জায়গাতেই আছে (যেমন arko / siam / maruf) — ওই
+  username দিয়ে যেই password-টা টাইপ করবেন, সেই দলের login-ই হবে
+  (Manage আগে চেক হয়, তারপর Call)। Response-এ `source` থাকে:
+  `manage_agent` / `manage_admin` / `call`।
+- Panel database-এর নিজের `users` টেবিলটা খালি (০ row) — ওটা staff নয়।
 
-### Check 2 — Staff password কীভাবে hash করা?
-- **bcrypt — CONFIRMED LIVE 8 Dec 2026:** সব staff password 60-char
-  bcrypt (`$2y$`)। কিছু করতে হবে না, `STAFF_ALLOW_LEGACY_MD5=false`
-  (ডিফল্ট)।
-- **MD5 হলে** `.env`-এ `STAFF_ALLOW_LEGACY_MD5=true` বসান। প্রথম MD5 login
-  সফল হলে password আপনা-আপনি bcrypt-এ বদলে যাবে, পরের বার থেকে bcrypt।
-- অন্য কোনো scheme হলে (যেমন plain text) Flint-কে জানান — আন্দাজে বসাবেন না।
+### Password-এর নিয়ম
+- **Call staff:** bcrypt — কিছু করতে হবে না,
+  `STAFF_ALLOW_LEGACY_MD5=false` (ডিফল্ট)।
+- **Manage Agent:** plain text — **কখনো re-hash করবেন না**, করলে
+  Manage website-এর login ভেঙে যাবে।
+- **Manage Admin:** bcrypt।
 
 ---
 
@@ -46,9 +44,12 @@ on this server yet") — অ্যাপ কখনো ভুয়া login দ�
 | `config/staff.php` | `config/staff.php` |
 | `app/Models/Staff.php` | `app/Models/Staff.php` |
 | `app/Models/StaffToken.php` | `app/Models/StaffToken.php` |
+| `app/Models/ManageAgent.php` | `app/Models/ManageAgent.php` |
+| `app/Models/ManageAdmin.php` | `app/Models/ManageAdmin.php` |
 | `app/Http/Controllers/Api/StaffAuthController.php` | `app/Http/Controllers/Api/StaffAuthController.php` |
 | `app/Http/Controllers/Api/StaffController.php` | `app/Http/Controllers/Api/StaffController.php` |
 | `database/migrations/2026_12_07_000001_create_staff_call_notes_table.php` | `database/migrations/` (একই নামে) |
+| `database/migrations/2026_12_08_000001_add_staff_source_to_staff_call_notes_table.php` | `database/migrations/` (একই নামে) |
 | `routes/staff_api.php` | `routes/staff_api.php` |
 
 ## ধাপ ২ — routes যোগ করুন
@@ -72,7 +73,11 @@ php artisan cache:clear
 ```
 
 `php artisan migrate` শুধু **একটা** নতুন টেবিল বানাবে: `staff_call_notes`
-(call note-গুলো রাখার জন্য)। Staff টেবিলে হাত পড়বে না।
+(call note-গুলো রাখার জন্য), আর পরে আরেকটা migration ওই টেবিলে
+`staff_source` কলাম যোগ করবে (Call না Manage — note কার, সেটা চেনার
+জন্য)। Staff টেবিলে হাত পড়বে না। ⚠️ সাদা `php artisan migrate`
+চালাবেন না — panel-এর একটা পুরনো migration আগে থেকেই fail করে;
+`deploy.sh` শুধু staff migration দুটোই চালায়।
 
 ## ধাপ ৪ — কাজ করছে কিনা পরীক্ষা করুন
 

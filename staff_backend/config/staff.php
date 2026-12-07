@@ -3,28 +3,34 @@
 return [
     /*
     |--------------------------------------------------------------------------
-    | Staff table (DEPLOY-TIME CHECK #1 — read this first)
+    | Staff tables — UNIFIED login (DEPLOY-TIME CHECK #1 — read this first)
     |--------------------------------------------------------------------------
     |
-    | The staff panel reuses the EXISTING staff credentials from the call
-    | panel — this package creates NO staff account and NO staff table.
+    | ONE login accepts BOTH staff groups; this package creates NO staff
+    | account and NO staff table. Resolution order (first password that
+    | verifies wins; Manage is the main staff, so it is tried first):
     |
-    | Set STAFF_TABLE in panel.bdtuition.com/.env to the real table name.
+    |   1. MANAGE Agent — `agents` table, PANEL database (mohaqtzn_wp37).
+    |      83 rows, role agent / super_agent, status Active.
+    |      Passwords are PLAINTEXT (Manage web compares them plainly) —
+    |      they are checked plainly here and NEVER re-hashed.
+    |   2. MANAGE Admin — `admin` table, panel database. 1 row
+    |      (username b-tuition), bcrypt password.
+    |   3. CALL Staff — `users` table, CALL database (mohaqtzn_call),
+    |      set below via STAFF_TABLE / STAFF_DB_CONNECTION. 11 active
+    |      staff, bcrypt passwords. Columns: id, name, username
+    |      (unique), password, role admin/staff, extension, status
+    |      active/inactive, phone.
     |
-    | CONFIRMED LIVE 8 Dec 2026 (Rupsha): staff accounts are the call
-    | panel's `users` table in database mohaqtzn_call — set
-    | STAFF_TABLE=users and STAFF_DB_CONNECTION=call (a second
-    | connection in panel config/database.php pointing at
-    | mohaqtzn_call). Columns: id, name, username (unique), password
-    | (bcrypt), role admin/staff, extension, status active/inactive,
-    | phone. The panel database ALSO has a `users` table (its own
-    | Laravel users) — that is NOT the staff table, which is why the
-    | controllers scope every staff-table check to STAFF_DB_CONNECTION.
+    | 9 usernames exist in BOTH Call users and Agents — such a person
+    | logs in with whichever of their passwords they type, and the
+    | response tags the winning source (`source` =
+    | manage_agent / manage_admin / call). If the same password
+    | verifies in more than one source, Manage wins.
     |
-    | If the staff live in the CALL database (mohaqtzn_call) instead of the
-    | panel database, also set STAFF_DB_CONNECTION to a second connection
-    | defined in config/database.php pointing at that database, e.g.
-    | 'call'. Leave it empty ('') to use the panel's default connection.
+    | The panel database ALSO has a `users` table (Laravel default,
+    | 0 rows) — that is NOT a staff table, which is why the Call
+    | checks scope every staff-table query to STAFF_DB_CONNECTION.
     |
     | If the table uses different column names, set them below too.
     | The controllers only read the columns that actually exist (they

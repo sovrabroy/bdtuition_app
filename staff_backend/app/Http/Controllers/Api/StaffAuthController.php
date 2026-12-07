@@ -182,7 +182,9 @@ class StaffAuthController extends Controller
             $table = config('staff.table', 'staff');
             $passwordCol = config('staff.password_column', 'password');
             $stored = (string) ($user->getAttribute($passwordCol) ?? '');
-            $ok = $stored !== '' && Hash::check($current, $stored);
+            // Guard Hash::check: it throws on a non-bcrypt stored value.
+            $ok = $stored !== '' && preg_match('/^\$2[aby]\$/', $stored)
+                && Hash::check($current, $stored);
             if (! $ok && config('staff.allow_legacy_md5')
                 && preg_match('/^[a-f0-9]{32}$/i', $stored)
                 && hash_equals(strtolower($stored), md5($current))) {
@@ -271,7 +273,12 @@ class StaffAuthController extends Controller
         if ($stored === '') {
             return false;
         }
-        if (Hash::check($plain, $stored)) {
+        // Only call Hash::check on a real bcrypt hash: Laravel's
+        // BcryptHasher throws "This password does not use the Bcrypt
+        // algorithm" on a plaintext stored value, which would 500 the
+        // login AND the change-password endpoint for every Manage agent
+        // (their passwords are plaintext on the server).
+        if (preg_match('/^\$2[aby]\$/', $stored) && Hash::check($plain, $stored)) {
             return true;
         }
         return hash_equals($stored, $plain);
@@ -283,7 +290,9 @@ class StaffAuthController extends Controller
         if ($stored === '') {
             return false;
         }
-        if (Hash::check($plain, $stored)) {
+        // Same guard as checkAgentPassword: Hash::check throws on a
+        // non-bcrypt stored value instead of returning false.
+        if (preg_match('/^\$2[aby]\$/', $stored) && Hash::check($plain, $stored)) {
             return true;
         }
         if (config('staff.allow_legacy_md5')

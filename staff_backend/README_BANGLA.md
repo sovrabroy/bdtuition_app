@@ -46,6 +46,8 @@ Staff login **আগের দুই panel-এর staff account** দিয়�
 | `app/Models/StaffToken.php` | `app/Models/StaffToken.php` |
 | `app/Models/ManageAgent.php` | `app/Models/ManageAgent.php` |
 | `app/Models/ManageAdmin.php` | `app/Models/ManageAdmin.php` |
+| `app/Support/AppPermissions.php` | `app/Support/AppPermissions.php` (নতুন — App Permissions, 8 Dec 2026) |
+| `app/Http/Middleware/EnsureAppPermission.php` | `app/Http/Middleware/EnsureAppPermission.php` (নতুন — App Permissions, 8 Dec 2026) |
 | `app/Http/Controllers/Api/StaffAuthController.php` | `app/Http/Controllers/Api/StaffAuthController.php` |
 | `app/Http/Controllers/Api/StaffController.php` | `app/Http/Controllers/Api/StaffController.php` |
 | `database/migrations/2026_12_07_000001_create_staff_call_notes_table.php` | `database/migrations/` (একই নামে) |
@@ -210,6 +212,42 @@ curl -X POST https://panel.bdtuition.com/api/staff/login \
 Staff Login দিয়ে ঢুকুন।
 
 ---
+
+## App Permissions (নতুন — 8 Dec 2026)
+
+অ্যাপের কোন staff কোন ফিচার দেখতে/ব্যবহার করতে পারবে, সেটা এখন
+**Manage website-এর `agent_permissions` টেবিল** (`mohaqtzn_wp37`,
+`agent_id` + `permission`) থেকে আসে — ওয়েবসাইটে admin যেই `app.*`
+permission দেবে, অ্যাপে সেই ফিচারই খুলবে। নতুন ফাইল দুটো:
+
+- `app/Support/AppPermissions.php` — ৩৩টা `app.*` ability-র তালিকা
+  (App (Call) ৯টা + App (Manage) ২৪টা, Manage side-এর তালিকার সঙ্গে
+  হুবহু একই string), website permission থেকে app permission-এ
+  বানানোর map (পুরনো agent-দের জন্য legacy fallback), আর
+  `effectiveForUser()` / `has()` helper।
+- `app/Http/Middleware/EnsureAppPermission.php` — প্রতিটা staff
+  route-এ একটা ability বসানো আছে (`routes/staff_api.php` দেখুন);
+  ability না থাকলে 403 JSON আসে: *"You do not have access to this
+  feature. Ask the admin."* Login, logout, GET profile আর signed
+  recording URL-এ gate নেই।
+
+**কার কী permission (effective rules):**
+- Manage **admin** — সব ৩৩টা।
+- Manage **agent** — তার explicit `app.*` row-গুলো। একটাও `app.*`
+  row না থাকলে website permission থেকে map দিয়ে বানানো হয় (legacy
+  fallback)। যেকোনো app permission পেলেই `app.notifications` আর
+  `app.change_password`-ও পায়।
+- **Call staff** — একই username-এর Manage agent থাকলে তার
+  permission; না থাকলে Call core set (dashboard, my-tuition,
+  call-leads, call-logs, recordings, demos, call-guardian, approve,
+  assign-teacher, chat, notifications, change-password)।
+- Login আর profile response-এ `staff.app_permissions` (sorted array)
+  থাকে — অ্যাপ সেই array দেখে menu লুকায়/দেখায়; API-ও একই তালিকা
+  দিয়ে route gate করে।
+
+**Deploy-এ যাচাই:** `agent_permissions` টেবিল না থাকলে বা DB error
+হলে agent কোনো permission পায় না (fail closed — 403 আসবে, ভুল করে
+খুলে যাবে না)। `deploy.sh`-এর নতুন step 8 দেখুন।
 
 ## Status-এর নিয়ম (অফিসের আসল নিয়ম)
 

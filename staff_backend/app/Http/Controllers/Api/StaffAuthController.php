@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ManageAdmin;
 use App\Models\ManageAgent;
 use App\Models\Staff;
+use App\Support\AppPermissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
@@ -426,6 +427,15 @@ class StaffAuthController extends Controller
         $out = [
             'id' => $user->id,
             'source' => $source,
+            // App Permissions (8 Dec 2026): sorted app.* abilities this
+            // user effectively has — the app hides/shows its menus from
+            // this, and the API enforces the same list per route. Set
+            // here once, so login (issueToken), profile AND updateProfile
+            // all expose it. Manage admin gets all 33; Manage agent
+            // gets their explicit app.* rows (or the legacy website
+            // derivation when they have none); Call staff gets their
+            // linked agent's set, or the Call core set when unlinked.
+            'app_permissions' => AppPermissions::effectiveForUser($user, $source),
         ];
         foreach (['name', 'username', 'email', 'phone', 'phone_number', 'role', 'extension', 'status'] as $c) {
             $v = $user->getAttribute($c);

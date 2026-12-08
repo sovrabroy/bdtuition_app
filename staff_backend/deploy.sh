@@ -12,12 +12,12 @@ set -e
 cd ~/panel.bdtuition.com
 
 echo "== 0. PHP syntax check (new/changed files) =="
-for f in app/Http/Controllers/Api/StaffController.php app/Http/Controllers/Api/StaffAuthController.php app/Http/Controllers/Api/GuardianController.php app/Http/Controllers/Api/TeacherCheckInController.php app/Models/TeacherCheckIn.php routes/staff_api.php routes/teacher_checkin_api.php database/migrations/2026_12_08_000002_create_teacher_check_ins_table.php database/migrations/2026_12_08_000003_create_staff_assignment_comments_table.php database/migrations/2026_12_08_000004_create_staff_notifications_table.php; do
+for f in app/Http/Controllers/Api/StaffController.php app/Http/Controllers/Api/StaffAuthController.php app/Http/Controllers/Api/GuardianController.php app/Http/Controllers/Api/TeacherCheckInController.php app/Models/TeacherCheckIn.php app/Support/AppPermissions.php app/Http/Middleware/EnsureAppPermission.php routes/staff_api.php routes/teacher_checkin_api.php database/migrations/2026_12_08_000002_create_teacher_check_ins_table.php database/migrations/2026_12_08_000003_create_staff_assignment_comments_table.php database/migrations/2026_12_08_000004_create_staff_notifications_table.php; do
   [ -f "$f" ] && php -l "$f" || echo "  MISSING $f"
 done
 
 echo "== 1. Files present? =="
-for f in config/staff.php app/Models/Staff.php app/Models/StaffToken.php app/Models/ManageAgent.php app/Models/ManageAdmin.php app/Http/Controllers/Api/StaffAuthController.php app/Http/Controllers/Api/StaffController.php routes/staff_api.php database/migrations/2026_12_07_000001_create_staff_call_notes_table.php database/migrations/2026_12_08_000001_add_staff_source_to_staff_call_notes_table.php database/migrations/2026_12_08_000003_create_staff_assignment_comments_table.php database/migrations/2026_12_08_000004_create_staff_notifications_table.php app/Http/Controllers/Api/TeacherCheckInController.php app/Models/TeacherCheckIn.php routes/teacher_checkin_api.php database/migrations/2026_12_08_000002_create_teacher_check_ins_table.php; do
+for f in config/staff.php app/Models/Staff.php app/Models/StaffToken.php app/Models/ManageAgent.php app/Models/ManageAdmin.php app/Support/AppPermissions.php app/Http/Middleware/EnsureAppPermission.php app/Http/Controllers/Api/StaffAuthController.php app/Http/Controllers/Api/StaffController.php routes/staff_api.php database/migrations/2026_12_07_000001_create_staff_call_notes_table.php database/migrations/2026_12_08_000001_add_staff_source_to_staff_call_notes_table.php database/migrations/2026_12_08_000003_create_staff_assignment_comments_table.php database/migrations/2026_12_08_000004_create_staff_notifications_table.php app/Http/Controllers/Api/TeacherCheckInController.php app/Models/TeacherCheckIn.php routes/teacher_checkin_api.php database/migrations/2026_12_08_000002_create_teacher_check_ins_table.php; do
   [ -f "$f" ] && echo "  OK   $f" || echo "  MISSING $f"
 done
 
@@ -75,4 +75,17 @@ echo "  SHOW TABLES LIKE '%number_request%'; SHOW TABLES LIKE '%transaction%';"
 echo "  SHOW TABLES LIKE '%payment%'; SHOW TABLES LIKE '%receipt%'; SHOW TABLES LIKE '%expense%'; SHOW TABLES LIKE '%office%';"
 echo "  Run in mysql (panel DB mohaqtzn_wp37 + call DB mohaqtzn_call), or via phpMyAdmin."
 echo "  Also: SHOW COLUMNS FROM teachers LIKE '%cv%'; SELECT DISTINCT status FROM call_logs; SELECT DISTINCT status FROM teacher_call_logs;"
+echo "== 8. App Permissions (8 Dec 2026) — agent_permissions table + a live check =="
+# No migration: the Manage side owns agent_permissions (panel DB
+# mohaqtzn_wp37). If the table is missing, agents get NO app
+# permissions (fail closed — gated routes answer 403). Verify the
+# table exists and has app.* rows, then confirm the login response
+# carries app_permissions and a route without the ability is 403:
+#   mysql -e "SELECT COUNT(*) FROM agent_permissions WHERE permission LIKE 'app.%';"
+#   curl -s -X POST https://panel.bdtuition.com/api/staff/login -H 'Content-Type: application/json' \
+#     -d '{"login":"<agent-username>","password":"<password>"}' | grep -o 'app_permissions[^]]*]'
+#   curl -s https://panel.bdtuition.com/api/staff/dashboard -H "Authorization: Bearer <token>"
+#     # expect 200 with the ability, or 403 "You do not have access to this feature. Ask the admin." without it
+# Also verify the FQCN middleware resolves (no alias registration needed):
+#   php artisan route:list | grep staff | grep -c EnsureAppPermission   # expect 80
 echo "== done =="

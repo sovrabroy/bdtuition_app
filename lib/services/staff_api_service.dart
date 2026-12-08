@@ -111,13 +111,6 @@ class StaffApiService {
 
   Future<Response> getDashboard() => _dio.get(ApiConfig.staffDashboard);
 
-  Future<Response> getLeads({String? status, String? search}) {
-    return _dio.get(ApiConfig.staffLeads, queryParameters: {
-      if (status != null && status.isNotEmpty) 'status': status,
-      if (search != null && search.isNotEmpty) 'search': search,
-    });
-  }
-
   Future<Response> getLeadDetail(int id) =>
       _dio.get(ApiConfig.staffLeadDetail(id));
 
@@ -426,7 +419,8 @@ class StaffApiService {
   }
 
   /// Real Call-DB leads (mohaqtzn_call.leads) — NOT the Manage tuitions
-  /// in getLeads(). Statuses: New / Called / Interested / Follow Up.
+  /// shown in the Tuitions tab. Statuses: New / Called / Interested /
+  /// Follow Up.
   Future<Response> getCallLeads({String? status, String? search}) {
     return _dio.get(ApiConfig.staffCallLeads, queryParameters: {
       if (status != null && status.isNotEmpty) 'status': status,

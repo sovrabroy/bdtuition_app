@@ -134,7 +134,14 @@ class _StaffProfileScreenState extends State<StaffProfileScreen> {
                 ErrorStateView(
                     message: staff.error!, onRetry: staff.loadProfile),
               const SizedBox(height: AppTheme.gapXl),
-              if (staff.hasPermission('app.profile_edit'))
+              // The Settings screen is the ONE entry point for profile
+              // edit + office WhatsApp numbers (the old dashboard
+              // "Settings" shortcut was the same screen, so it was
+              // removed). Show the button when the staff member has
+              // either ability — a settings-only staff member must
+              // still reach the WhatsApp numbers.
+              if (staff.hasPermission('app.profile_edit') ||
+                  staff.hasPermission('app.settings'))
                 OutlinedButton.icon(
                   onPressed: () {
                     Navigator.push(

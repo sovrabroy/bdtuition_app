@@ -21,7 +21,6 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   /// An empty set = the backend sent the field but granted nothing.
   Set<String>? _appPermissions;
   Map<String, dynamic> _dashboard = {};
-  List<dynamic> _leads = [];
   List<dynamic> _callLeads = [];
   List<dynamic> _assignments = [];
   List<dynamic> _tuitions = [];
@@ -76,7 +75,6 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   int _myTuitionNoFolder = 0;
   bool _isLoading = false;
   bool _dashboardLoading = false;
-  bool _leadsLoading = false;
   bool _callLeadsLoading = false;
   bool _assignmentsLoading = false;
   bool _tuitionsLoading = false;
@@ -90,7 +88,6 @@ class StaffProvider with ChangeNotifier implements ChatSource {
 
   Map<String, dynamic>? get staff => _staff;
   Map<String, dynamic> get dashboard => _dashboard;
-  List<dynamic> get leads => _leads;
   List<dynamic> get callLeads => _callLeads;
   List<dynamic> get assignments => _assignments;
   List<dynamic> get tuitions => _tuitions;
@@ -137,7 +134,6 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   int get myTuitionNoFolder => _myTuitionNoFolder;
   bool get isLoading => _isLoading;
   bool get dashboardLoading => _dashboardLoading;
-  bool get leadsLoading => _leadsLoading;
   bool get callLeadsLoading => _callLeadsLoading;
 
   /// True only for a Manage admin login (source == manage_admin).
@@ -236,7 +232,6 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     if (_staff == null) return;
     _staff = null;
     _appPermissions = null;
-    _leads = [];
     _callLeads = [];
     _myTuitions = [];
     _myTuitionFolders = [];
@@ -521,30 +516,6 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     notifyListeners();
   }
 
-  Future<void> loadLeads({String? status, String? search}) async {
-    _leadsLoading = true;
-    _error = null;
-    notifyListeners();
-    try {
-      final res = await _api.getLeads(status: status, search: search);
-      final data = res.data;
-      if (data is Map && data['success'] == true) {
-        // Defensive masking: guardian/teacher numbers are masked at
-        // the source, so no staff screen can ever display a real one
-        // — even a future screen that reads these lists raw.
-        _leads = maskPhoneFieldsInList((data['leads'] as List?) ??
-            (data['data'] as List?) ??
-            []);
-      } else if (data is Map) {
-        _error = data['message']?.toString();
-      }
-    } catch (e) {
-      _error = _errorMessage(e);
-    }
-    _leadsLoading = false;
-    notifyListeners();
-  }
-
   Future<Map<String, dynamic>> getLeadDetail(int id) async {
     try {
       final res = await _api.getLeadDetail(id);
@@ -562,7 +533,7 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   }
 
   /// Real Call-DB leads (mohaqtzn_call.leads), with status filter and
-  /// search. Separate list from loadLeads() (Manage tuitions).
+  /// search. Separate list from the Tuitions list (Manage tuitions).
   Future<void> loadCallLeads({String? status, String? search}) async {
     _callLeadsLoading = true;
     _error = null;
@@ -599,7 +570,9 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     try {
       final res = await _api.updateLeadStatus(id, status);
       final data = Map<String, dynamic>.from(res.data as Map);
-      if (data['success'] == true) await loadLeads();
+      // The list the user sees after this action is the Tuitions
+      // list now (the old Call Leads tab is gone) — refresh that.
+      if (data['success'] == true) await loadTuitions();
       return data;
     } catch (e) {
       return {'success': false, 'message': _errorMessage(e)};
@@ -632,7 +605,7 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     try {
       final res = await _api.approveLead(id);
       final data = Map<String, dynamic>.from(res.data as Map);
-      if (data['success'] == true) await loadLeads();
+      if (data['success'] == true) await loadTuitions();
       return data;
     } catch (e) {
       return {'success': false, 'message': _errorMessage(e)};
@@ -650,7 +623,7 @@ class StaffProvider with ChangeNotifier implements ChatSource {
           tuitionId: tuitionId, teacherId: teacherId);
       final data = Map<String, dynamic>.from(res.data as Map);
       if (data['success'] == true) {
-        await loadLeads();
+        await loadTuitions();
         await loadAssignments();
       }
       return data;
@@ -1664,7 +1637,6 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     await _api.clearToken();
     _staff = null;
     _appPermissions = null;
-    _leads = [];
     _callLeads = [];
     _myTuitions = [];
     _myTuitionFolders = [];

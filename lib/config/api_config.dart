@@ -38,7 +38,6 @@ class ApiConfig {
   static const String staffLogout = '/staff/logout';
   static const String staffProfile = '/staff/profile';
   static const String staffDashboard = '/staff/dashboard';
-  static const String staffLeads = '/staff/leads';
   static String staffLeadDetail(int id) => '/staff/leads/$id';
   static String staffLeadStatus(int id) => '/staff/leads/$id/status';
   static String staffLeadCallNote(int id) => '/staff/leads/$id/call-note';
@@ -92,8 +91,8 @@ class ApiConfig {
   // Settings: office WhatsApp numbers (settings.profile / whatsapp).
   static const String staffSettings = '/staff/settings';
   // Real Call-DB leads (mohaqtzn_call.leads) — separate from the Manage
-  // tuitions in staffLeads above. Statuses: New / Called / Interested /
-  // Follow Up. ?status=… and ?search=… supported.
+  // tuitions shown in the Tuitions tab. Statuses: New / Called /
+  // Interested / Follow Up. ?status=… and ?search=… supported.
   static const String staffCallLeads = '/staff/call-leads';
   static String staffCallLeadCall(int id) => '/staff/call-leads/$id/call';
   static const String staffTeachers = '/staff/teachers';

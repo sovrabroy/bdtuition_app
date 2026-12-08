@@ -31,12 +31,61 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
   final Set<int> _selected = {};
   bool _busy = false;
 
+  // Search + status filter — ported from the old Call Leads tab, which
+  // showed this same Manage tuitions list and was removed as a
+  // duplicate. The /staff/tuitions endpoint takes no filter params,
+  // so the list is filtered locally (code / guardian / area / city).
+  final _searchCtrl = TextEditingController();
+  String _status = '';
+  String _query = '';
+
+  static const _filters = [
+    ('', 'All'),
+    ('new', 'New'),
+    ('contacted', 'Contacted'),
+    ('available', 'Available'),
+    ('pending', 'Pending'),
+    ('booked', 'Booked'),
+    ('cancelled', 'Cancelled'),
+  ];
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Provider.of<StaffProvider>(context, listen: false).loadTuitions();
     });
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  /// The tuitions list after the search + status filter.
+  List<dynamic> _visible(List<dynamic> all) {
+    return all.where((item) {
+      final m = item as Map<String, dynamic>? ?? {};
+      if (_status.isNotEmpty &&
+          (m['status'] ?? '').toString().toLowerCase() !=
+              _status.toLowerCase()) {
+        return false;
+      }
+      if (_query.isEmpty) return true;
+      final q = _query.toLowerCase();
+      final haystack = [
+        m['tuition_code'],
+        m['code'],
+        m['gurdian_name'],
+        m['guardian_name'],
+        m['area'],
+        m['city'],
+        m['class'],
+      ].where((e) => e != null).map((e) => e.toString().toLowerCase()).join(
+          ' ');
+      return haystack.contains(q);
+    }).toList();
   }
 
   int? _idOf(dynamic item) {
@@ -189,6 +238,7 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
         final canCreate = staff.hasPermission('app.tuition_create');
         final canEdit = staff.hasPermission('app.tuition_edit');
         final canDelete = staff.hasPermission('app.tuition_delete');
+        final visible = _visible(staff.tuitions);
         return Column(
           children: [
             if (canCreate)
@@ -214,6 +264,44 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
                         minimumSize: const Size(0, 46)),
                   ),
                 ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: TextField(
+                controller: _searchCtrl,
+                decoration: InputDecoration(
+                  hintText: 'Search by guardian, area or code',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.clear),
+                    onPressed: () {
+                      _searchCtrl.clear();
+                      setState(() => _query = '');
+                    },
+                  ),
+                ),
+                textInputAction: TextInputAction.search,
+                onChanged: (v) => setState(() => _query = v.trim()),
+              ),
+            ),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Row(
+                children: _filters.map((f) {
+                  final selected = _status == f.$1;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(f.$2),
+                      selected: selected,
+                      selectedColor: AppTheme.sageSoft,
+                      onSelected: (_) => setState(() => _status = f.$1),
+                    ),
+                  );
+                }).toList(),
               ),
             ),
             if (selecting && (canEdit || canDelete))
@@ -278,7 +366,7 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
                 onRefresh: staff.loadTuitions,
                 child: staff.tuitionsLoading
                     ? const Center(child: CircularProgressIndicator())
-                    : staff.tuitions.isEmpty
+                    : visible.isEmpty
                         ? ListView(
                             children: [
                               const SizedBox(height: 48),
@@ -289,8 +377,10 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
                                   : EmptyState(
                                       icon: Icons.school_outlined,
                                       title: 'No tuitions found',
-                                      message:
-                                          'Tuitions will appear here once guardians post them — or create one with New Tuition.',
+                                      message: (_status.isNotEmpty ||
+                                              _query.isNotEmpty)
+                                          ? 'No tuitions match this search or filter. Try another one.'
+                                          : 'Tuitions will appear here once guardians post them — or create one with New Tuition.',
                                       action: OutlinedButton.icon(
                                         onPressed: staff.loadTuitions,
                                         icon: const Icon(Icons.refresh),
@@ -301,9 +391,9 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
                           )
                         : ListView.builder(
                             padding: const EdgeInsets.all(16),
-                            itemCount: staff.tuitions.length,
+                            itemCount: visible.length,
                             itemBuilder: (context, i) =>
-                                _card(staff.tuitions[i]),
+                                _card(visible[i]),
                           ),
               ),
             ),

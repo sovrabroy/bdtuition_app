@@ -3,33 +3,40 @@ import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
 import '../../widgets/premium.dart';
-import 'staff_leads_screen.dart';
 import 'staff_my_tuition_screen.dart';
 import 'staff_call_leads_screen.dart';
 import 'staff_assignments_screen.dart';
 import 'staff_tuitions_screen.dart';
 import 'staff_profile_screen.dart';
 import 'staff_teachers_screen.dart';
-import 'staff_call_logs_screen.dart';
 import 'staff_my_calls_screen.dart';
 import 'staff_requests_screen.dart';
 import 'staff_notifications_screen.dart';
 import 'staff_transactions_screen.dart';
 import 'staff_areas_screen.dart';
-import 'staff_settings_screen.dart';
 import 'staff_demos_screen.dart';
 import 'staff_guardian_requests_screen.dart';
-import 'staff_assignment_cancellations_screen.dart';
 import '../../widgets/no_app_access.dart';
 import '../auth/welcome_screen.dart';
 
 /// Staff panel home: ONE unified panel for BOTH staff websites —
 /// call.bdtuition.com (call leads, calling, call logs, demos) and
 /// manage.bdtuition.com (assignments, tuitions, approvals) — sharing one
-/// staff login/session. Bottom nav: Dashboard / Call Leads / Assignments /
+/// staff login/session. Bottom nav: My Tuition / Dashboard / Manage /
 /// Tuitions / Profile. The dashboard groups its quick actions under
 /// "Call Panel" and "Manage Panel" so staff always know which side of
 /// the office a feature belongs to, without a second login.
+///
+/// One canonical entry point per feature: the dashboard only links to
+/// screens that are NOT bottom-nav tabs (Call Panel Leads, My Calls,
+/// Requests, Notifications, Demos, Teachers, Transactions, Guardian
+/// Requests, Areas) — the tab screens (My Tuition, Manage, Tuitions)
+/// are reached from the bottom nav only, never twice. The old
+/// "Call Leads" tab was the same Manage tuitions list as the Tuitions
+/// tab (same table, same detail screen), so it was removed and its
+/// search/status filter moved into the Tuitions screen; the old
+/// "Call Logs" screen was the same call-log list as "My Calls", so it
+/// was removed too (My Calls has the stats + in-app player).
 class StaffHomeScreen extends StatefulWidget {
   const StaffHomeScreen({super.key});
 
@@ -40,36 +47,28 @@ class StaffHomeScreen extends StatefulWidget {
 class _StaffHomeScreenState extends State<StaffHomeScreen> {
   int _currentIndex = 0;
 
-  /// Switch to a bottom-nav tab (used by dashboard quick actions).
-  /// Tabs are keyed so the index survives hidden (unpermitted) tabs.
-  void goToTab(String key) {
-    final tabs = _visibleTabs(
-        Provider.of<StaffProvider>(context, listen: false));
-    final i = tabs.indexWhere((t) => t.key == key);
-    if (i >= 0) setState(() => _currentIndex = i);
-  }
-
-  /// Bottom-nav tabs, in order. `permission` hides the tab when the
-  /// staff member lacks it; null (Profile) is always shown — it holds
-  /// Log Out.
+  /// Bottom-nav tabs, in order. `permissions` hides the tab when the
+  /// staff member lacks ALL of them (any one grants it); empty
+  /// (Profile) is always shown — it holds Log Out. The Tuitions tab
+  /// also opens for app.call_leads: the old Call Leads tab showed the
+  /// same Manage tuitions list, so staff who only had that ability
+  /// must still reach the list here.
   static const _allTabs = [
     _HomeTab('my_tuition', 'My Tuition', 'My Tuition',
-        Icons.school_outlined, 'app.my_tuition'),
+        Icons.school_outlined, ['app.my_tuition']),
     _HomeTab('dashboard', 'Staff Dashboard', 'Dashboard',
-        Icons.dashboard_outlined, 'app.dashboard'),
-    _HomeTab('call_leads', 'Call Leads', 'Call Leads',
-        Icons.call_outlined, 'app.call_leads'),
+        Icons.dashboard_outlined, ['app.dashboard']),
     _HomeTab('manage', 'Manage Assignments', 'Manage',
-        Icons.assignment_turned_in_outlined, 'app.assignments'),
+        Icons.assignment_turned_in_outlined, ['app.assignments']),
     _HomeTab('tuitions', 'Manage Tuitions', 'Tuitions',
-        Icons.school_outlined, 'app.tuitions'),
+        Icons.school_outlined, ['app.tuitions', 'app.call_leads']),
     _HomeTab('profile', 'My Profile', 'Profile', Icons.person_outline,
-        null),
+        []),
   ];
 
   List<_HomeTab> _visibleTabs(StaffProvider staff) => _allTabs
-      .where((t) =>
-          t.permission == null || staff.hasPermission(t.permission!))
+      .where((t) => t.permissions.isEmpty ||
+          t.permissions.any((p) => staff.hasPermission(p)))
       .toList();
 
   Widget _tabScreen(String key) {
@@ -78,8 +77,6 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
         return const StaffMyTuitionScreen();
       case 'dashboard':
         return const _DashboardTab();
-      case 'call_leads':
-        return const StaffLeadsScreen();
       case 'manage':
         return const StaffAssignmentsScreen();
       case 'tuitions':
@@ -185,10 +182,12 @@ class _HomeTab {
   final String title;
   final String shortLabel;
   final IconData icon;
-  final String? permission;
+
+  /// Any one of these grants the tab; empty = always shown.
+  final List<String> permissions;
 
   const _HomeTab(
-      this.key, this.title, this.shortLabel, this.icon, this.permission);
+      this.key, this.title, this.shortLabel, this.icon, this.permissions);
 }
 
 class _DashboardTab extends StatelessWidget {
@@ -286,6 +285,9 @@ class _DashboardTab extends StatelessWidget {
                 // ── Unified panel: Call side ──────────────────────────
                 // Each shortcut is shown only with its App Permission;
                 // a section header appears only if it has any shortcut.
+                // Only screens that are NOT bottom-nav tabs live here —
+                // My Tuition / Manage / Tuitions are reached from the
+                // bottom nav only, never twice.
                 ..._dashboardSection(
                   context,
                   staff,
@@ -294,35 +296,20 @@ class _DashboardTab extends StatelessWidget {
                   subtitle:
                       'call.bdtuition.com — leads, calling, call logs and demos.',
                   actions: [
-                    if (staff.hasPermission('app.my_tuition'))
-                      _quickAction(context, Icons.school_outlined, 'My Tuition',
-                          'Tuitions assigned to you — call, approve, assign',
-                          'my_tuition'),
-                    if (staff.hasPermission('app.call_leads'))
-                      _quickAction(context, Icons.call_outlined, 'Call Leads',
-                          'Call guardians and update lead status', 'call_leads'),
                     if (staff.hasPermission('app.call_leads'))
                       _quickAction(context, Icons.phone_in_talk_outlined,
                           'Call Panel Leads',
                           'Real call-panel leads: New / Called / Interested / Follow Up',
-                          null,
                           screen: const StaffCallLeadsScreen()),
-                    if (staff.hasPermission('app.call_logs'))
-                      _quickAction(context, Icons.history_outlined, 'Call Logs',
-                          'Your calls, with recordings when available', null,
-                          screen: const StaffCallLogsScreen()),
-                    // My Calls is call history + stats, so it follows
-                    // the call-logs permission (no separate ability).
                     if (staff.hasPermission('app.call_logs'))
                       _quickAction(context, Icons.phone_in_talk_outlined,
                           'My Calls',
                           'Your call stats + filtered call history with recordings',
-                          null,
                           screen: const StaffMyCallsScreen()),
                     if (staff.hasPermission('app.tutor_requests'))
-                      _quickAction(context, Icons.inbox_outlined, 'Requests',
+                      _quickAction(context, Icons.inbox_outlined,
+                          'Tutor & Number Requests',
                           'Tutor and guardian-number requests to approve or reject',
-                          null,
                           screen: const StaffRequestsScreen()),
                     if (staff.hasPermission('app.notifications'))
                       _quickAction(
@@ -332,18 +319,23 @@ class _DashboardTab extends StatelessWidget {
                           staff.unreadCount > 0
                               ? '${staff.unreadCount} unread notification(s)'
                               : 'Staff notifications inbox',
-                          null,
                           screen: const StaffNotificationsScreen(),
                           badge: staff.unreadCount > 0
                               ? '${staff.unreadCount}'
                               : null),
                     if (staff.hasPermission('app.demos'))
                       _quickAction(context, Icons.school_outlined, 'Demo Classes',
-                          'Scheduled demos and OTP verification', null,
+                          'Scheduled demos and OTP verification',
                           screen: const StaffDemosScreen()),
                   ],
                 ),
                 // ── Unified panel: Manage side ────────────────────────
+                // Only screens that are NOT bottom-nav tabs live here —
+                // Manage Assignments and Tuitions are reached from the
+                // bottom nav only. Cancellation Requests lives on the
+                // Assignments screen ("Cancel Requests" button), and
+                // Settings lives on the Profile tab — both removed here
+                // so each feature has exactly one entry point.
                 ..._dashboardSection(
                   context,
                   staff,
@@ -352,34 +344,14 @@ class _DashboardTab extends StatelessWidget {
                   subtitle:
                       'manage.bdtuition.com — assignments, tuitions, approvals and teachers.',
                   actions: [
-                    if (staff.hasPermission('app.assignments'))
-                      _quickAction(
-                          context,
-                          Icons.assignment_turned_in_outlined,
-                          'Manage Assignments',
-                          'All assignments, with Cancellation Pending badges',
-                          'manage'),
-                    if (staff.hasPermission('app.cancellation_requests'))
-                      _quickAction(
-                          context,
-                          Icons.cancel_schedule_send_outlined,
-                          'Cancellation Requests',
-                          'Pending cancellations — approve / reject (admin only)',
-                          null,
-                          screen:
-                              const StaffAssignmentCancellationsScreen()),
-                    if (staff.hasPermission('app.tuitions'))
-                      _quickAction(context, Icons.school_outlined,
-                          'Manage Tuitions', 'Tuition list, details and approval',
-                          'tuitions'),
                     if (staff.hasPermission('app.teachers'))
                       _quickAction(context, Icons.people_outline, 'Teachers',
-                          'Teachers you can assign to a tuition', null,
+                          'Teachers you can assign to a tuition',
                           screen: const StaffTeachersScreen()),
                     if (staff.hasPermission('app.transactions'))
                       _quickAction(context, Icons.receipt_long_outlined,
                           'Transactions',
-                          'All transactions, receipts and office costs', null,
+                          'All transactions, receipts and office costs',
                           screen: const StaffTransactionsScreen()),
                     if (staff.hasPermission('app.guardian_requests'))
                       _quickAction(
@@ -387,16 +359,11 @@ class _DashboardTab extends StatelessWidget {
                           Icons.family_restroom_outlined,
                           'Guardian Requests',
                           'Guardians waiting for a tutor',
-                          null,
                           screen: const StaffGuardianRequestsScreen()),
                     if (staff.hasPermission('app.areas'))
                       _quickAction(context, Icons.place_outlined, 'Areas',
-                          'Manage the areas tuitions are posted in', null,
+                          'Manage the areas tuitions are posted in',
                           screen: const StaffAreasScreen()),
-                    if (staff.hasPermission('app.settings'))
-                      _quickAction(context, Icons.settings_outlined, 'Settings',
-                          'Your profile and the office WhatsApp numbers', null,
-                          screen: const StaffSettingsScreen()),
                   ],
                 ),
                 const SizedBox(height: AppTheme.gapMd),
@@ -415,20 +382,17 @@ class _DashboardTab extends StatelessWidget {
     );
   }
 
-  /// A dashboard shortcut. [tabIndex] switches to a bottom-nav tab;
-  /// [screen] instead pushes a full screen (Teachers, Call Logs, …).
-  /// [badge] shows a small count chip (e.g. unread notifications).
+  /// A dashboard shortcut. Every shortcut pushes a full screen that
+  /// is NOT a bottom-nav tab, so each feature has exactly one entry
+  /// point. [badge] shows a small count chip (e.g. unread
+  /// notifications).
   Widget _quickAction(BuildContext context, IconData icon, String title,
-      String subtitle, String? tabKey,
-      {Widget? screen, String? badge}) {
+      String subtitle,
+      {required Widget screen, String? badge}) {
     return PremiumCard(
       onTap: () {
-        if (screen != null) {
-          Navigator.push(
-              context, MaterialPageRoute(builder: (_) => screen));
-        } else if (tabKey != null) {
-          _goToTab(context, tabKey);
-        }
+        Navigator.push(
+            context, MaterialPageRoute(builder: (_) => screen));
       },
       child: Row(
         children: [
@@ -477,11 +441,6 @@ class _DashboardTab extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  void _goToTab(BuildContext context, String key) {
-    final state = context.findAncestorStateOfType<_StaffHomeScreenState>();
-    state?.goToTab(key);
   }
 
   /// One dashboard section: header + actions joined with 10px gaps.

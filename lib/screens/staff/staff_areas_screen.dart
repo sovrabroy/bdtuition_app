@@ -116,13 +116,17 @@ class _StaffAreasScreenState extends State<StaffAreasScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final canAreas = Provider.of<StaffProvider>(context)
+        .hasPermission('app.areas');
     return Scaffold(
       appBar: AppBar(title: const Text('Areas')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _addArea,
-        icon: const Icon(Icons.add_outlined),
-        label: const Text('Add Area'),
-      ),
+      floatingActionButton: canAreas
+          ? FloatingActionButton.extended(
+              onPressed: _addArea,
+              icon: const Icon(Icons.add_outlined),
+              label: const Text('Add Area'),
+            )
+          : null,
       body: Consumer<StaffProvider>(
         builder: (context, staff, _) {
           return RefreshIndicator(
@@ -142,11 +146,14 @@ class _StaffAreasScreenState extends State<StaffAreasScreen> {
                                   title: 'No areas yet',
                                   message:
                                       'Add the first area — it will appear in the tuition form.',
-                                  action: OutlinedButton.icon(
-                                    onPressed: _addArea,
-                                    icon: const Icon(Icons.add_outlined),
-                                    label: const Text('Add Area'),
-                                  ),
+                                  action: staff.hasPermission('app.areas')
+                                      ? OutlinedButton.icon(
+                                          onPressed: _addArea,
+                                          icon:
+                                              const Icon(Icons.add_outlined),
+                                          label: const Text('Add Area'),
+                                        )
+                                      : null,
                                 ),
                         ],
                       )
@@ -188,15 +195,16 @@ class _StaffAreasScreenState extends State<StaffAreasScreen> {
                                       ],
                                     ),
                                   ),
-                                  IconButton(
-                                    icon: const Icon(Icons.delete_outline,
-                                        size: 20),
-                                    tooltip: 'Delete area',
-                                    onPressed: idInt == null
-                                        ? null
-                                        : () => _deleteArea(idInt,
-                                            name.isEmpty ? 'area' : name),
-                                  ),
+                                  if (staff.hasPermission('app.areas'))
+                                    IconButton(
+                                      icon: const Icon(Icons.delete_outline,
+                                          size: 20),
+                                      tooltip: 'Delete area',
+                                      onPressed: idInt == null
+                                          ? null
+                                          : () => _deleteArea(idInt,
+                                              name.isEmpty ? 'area' : name),
+                                    ),
                                 ],
                               ),
                             ),

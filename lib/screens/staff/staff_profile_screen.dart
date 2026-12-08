@@ -134,33 +134,35 @@ class _StaffProfileScreenState extends State<StaffProfileScreen> {
                 ErrorStateView(
                     message: staff.error!, onRetry: staff.loadProfile),
               const SizedBox(height: AppTheme.gapXl),
-              OutlinedButton.icon(
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const StaffSettingsScreen(),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.settings_outlined),
-                label: const Text('Edit Profile & Settings'),
+              if (staff.hasPermission('app.profile_edit'))
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const StaffSettingsScreen(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.settings_outlined),
+                  label: const Text('Edit Profile & Settings'),
                 style: OutlinedButton.styleFrom(
                     minimumSize: const Size(0, 48)),
               ),
               const SizedBox(height: AppTheme.gapMd),
-              OutlinedButton.icon(
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          const StaffChangePasswordScreen(),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.lock_outline),
-                label: const Text('Change Password'),
+              if (staff.hasPermission('app.change_password'))
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            const StaffChangePasswordScreen(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.lock_outline),
+                  label: const Text('Change Password'),
                 style: OutlinedButton.styleFrom(
                     minimumSize: const Size(0, 48)),
               ),

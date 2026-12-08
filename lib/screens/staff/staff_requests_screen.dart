@@ -196,6 +196,10 @@ class _StaffRequestsScreenState extends State<StaffRequestsScreen> {
         ? rawId
         : (m['request_id'] != null ? '$requestKind:${m['request_id']}' : '');
     final isPending = status.toLowerCase() == 'pending';
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final canAct = staff.hasPermission(requestKind == 'guardian_number'
+        ? 'app.guardian_requests'
+        : 'app.tutor_requests');
     final canDelete =
         requestId.isNotEmpty && ['pending', 'rejected'].contains(status.toLowerCase());
     final phone = (m['phone'] ??
@@ -222,7 +226,7 @@ class _StaffRequestsScreenState extends State<StaffRequestsScreen> {
                       tone: status.toLowerCase().contains('pending')
                           ? PillTone.warning
                           : PillTone.sage),
-                if (canDelete)
+                if (canDelete && canAct)
                   IconButton(
                     icon: const Icon(Icons.delete_outline, size: 20),
                     color: AppTheme.errorColor,
@@ -246,7 +250,7 @@ class _StaffRequestsScreenState extends State<StaffRequestsScreen> {
             if (date.isNotEmpty)
               _row(Icons.schedule_outlined,
                   date.substring(0, date.length > 10 ? 10 : date.length)),
-            if (isPending && requestId.isNotEmpty) ...[
+            if (canAct && isPending && requestId.isNotEmpty) ...[
               const SizedBox(height: 12),
               Row(
                 children: [

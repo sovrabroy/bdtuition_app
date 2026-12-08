@@ -392,6 +392,11 @@ class _StaffAssignmentDetailScreenState
         status.toLowerCase().contains('cancellation pending') ||
         status.toLowerCase().contains('cancel_pending') ||
         comment.toLowerCase().contains('cancellation pending');
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final canEdit = staff.hasPermission('app.assignment_edit');
+    final canCall = staff.hasPermission('app.call_guardian');
+    final canComment = staff.hasPermission('app.assignment_comment');
+    final canRecordings = staff.hasPermission('app.recordings');
 
     return Scaffold(
       appBar: AppBar(title: Text(widget.title)),
@@ -468,10 +473,11 @@ class _StaffAssignmentDetailScreenState
                         const SizedBox(height: AppTheme.gapMd),
                         Row(
                           children: [
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed:
-                                    _editing ? null : _editAssignment,
+                            if (canEdit)
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed:
+                                      _editing ? null : _editAssignment,
                                 icon: const Icon(Icons.edit_outlined,
                                     size: 18),
                                 label: const Text('Edit'),
@@ -503,11 +509,12 @@ class _StaffAssignmentDetailScreenState
                         const SizedBox(height: AppTheme.gapMd),
                         Row(
                           children: [
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: _calling != null
-                                    ? null
-                                    : () => _callParty('teacher'),
+                            if (canCall)
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: _calling != null
+                                      ? null
+                                      : () => _callParty('teacher'),
                                 icon: const Icon(Icons.call_outlined,
                                     size: 18),
                                 label: Text(_calling == 'teacher'
@@ -518,11 +525,12 @@ class _StaffAssignmentDetailScreenState
                               ),
                             ),
                             const SizedBox(width: 10),
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: _calling != null
-                                    ? null
-                                    : () => _callParty('guardian'),
+                            if (canCall)
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: _calling != null
+                                      ? null
+                                      : () => _callParty('guardian'),
                                 icon: const Icon(Icons.call_outlined,
                                     size: 18),
                                 label: Text(_calling == 'guardian'
@@ -619,10 +627,11 @@ class _StaffAssignmentDetailScreenState
                                       ],
                                     ),
                                   ),
-                                  OutlinedButton.icon(
-                                    onPressed: rec.isEmpty
-                                        ? null
-                                        : () => _openRecording(rec),
+                                  if (canRecordings)
+                                    OutlinedButton.icon(
+                                      onPressed: rec.isEmpty
+                                          ? null
+                                          : () => _openRecording(rec),
                                     icon: const Icon(
                                         Icons.play_circle_outline,
                                         size: 18),
@@ -715,21 +724,23 @@ class _StaffAssignmentDetailScreenState
                           );
                         }),
                       const SizedBox(height: 8),
-                      TextField(
-                        controller: _commentCtrl,
-                        maxLines: 2,
-                        decoration: const InputDecoration(
-                          hintText: 'Add a comment…',
-                          border: OutlineInputBorder(),
+                      if (canComment) ...[
+                        TextField(
+                          controller: _commentCtrl,
+                          maxLines: 2,
+                          decoration: const InputDecoration(
+                            hintText: 'Add a comment…',
+                            border: OutlineInputBorder(),
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      LoadingButton(
-                        label: 'Add Comment',
-                        loading: _addingComment,
-                        onPressed: _addComment,
-                        icon: Icons.comment_outlined,
-                      ),
+                        const SizedBox(height: 8),
+                        LoadingButton(
+                          label: 'Add Comment',
+                          loading: _addingComment,
+                          onPressed: _addComment,
+                          icon: Icons.comment_outlined,
+                        ),
+                      ],
                       if (cancelPending) ...[
                         const SizedBox(height: AppTheme.gapMd),
                         Consumer<StaffProvider>(

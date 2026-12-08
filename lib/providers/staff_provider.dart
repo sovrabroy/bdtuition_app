@@ -14,6 +14,12 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   final StaffApiService _api = StaffApiService();
 
   Map<String, dynamic>? _staff;
+
+  /// App Permissions (app.* abilities) from the staff backend.
+  /// null = the backend did not send the field (old backend) — every
+  /// permission is treated as granted so nobody is locked out.
+  /// An empty set = the backend sent the field but granted nothing.
+  Set<String>? _appPermissions;
   Map<String, dynamic> _dashboard = {};
   List<dynamic> _leads = [];
   List<dynamic> _callLeads = [];
@@ -139,6 +145,65 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   /// buttons only when this is true, and the backend enforces it too.
   bool get isAdmin => _staff?['source']?.toString() == 'manage_admin';
 
+  /// All app.* abilities the backend can grant (kept in sync with the
+  /// Manage panel's App Permissions list).
+  static const List<String> allAppPermissions = [
+    'app.dashboard',
+    'app.my_tuition',
+    'app.call_leads',
+    'app.call_logs',
+    'app.recordings',
+    'app.demos',
+    'app.call_guardian',
+    'app.approve',
+    'app.assign_teacher',
+    'app.tuitions',
+    'app.tuition_create',
+    'app.tuition_edit',
+    'app.tuition_delete',
+    'app.teachers',
+    'app.teacher_create',
+    'app.teacher_edit',
+    'app.teacher_delete',
+    'app.teacher_export',
+    'app.assignments',
+    'app.assignment_create',
+    'app.assignment_edit',
+    'app.assignment_comment',
+    'app.guardian_requests',
+    'app.tutor_requests',
+    'app.transactions',
+    'app.transaction_create',
+    'app.cancellation_requests',
+    'app.chat',
+    'app.notifications',
+    'app.areas',
+    'app.settings',
+    'app.profile_edit',
+    'app.change_password',
+  ];
+
+  /// Granted app permissions. On an old backend (field absent) this is
+  /// the full list — see [_appPermissions] — so `appPermissions`
+  /// always answers "what can this staff member do in the app".
+  Set<String> get appPermissions => _appPermissions == null
+      ? allAppPermissions.toSet()
+      : Set<String>.unmodifiable(_appPermissions!);
+
+  /// True when the backend sent an (empty) permission list — i.e. this
+  /// staff member has no app access at all.
+  bool get hasNoAppAccess =>
+      _appPermissions != null && _appPermissions!.isEmpty;
+
+  /// True if [ability] is granted (or the backend never sent a list).
+  bool hasPermission(String ability) =>
+      _appPermissions == null || _appPermissions!.contains(ability);
+
+  /// True if any of [abilities] is granted. With no argument, true if
+  /// the staff member has any app access at all.
+  bool hasAnyPermission([Iterable<String>? abilities]) =>
+      (abilities ?? allAppPermissions).any(hasPermission);
+
   /// Display name: the admin table has no name column, so the backend
   /// returns the admin's username as `name`; fall back to username
   /// here too instead of the generic 'Staff'.
@@ -170,6 +235,7 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   void _onUnauthorized() {
     if (_staff == null) return;
     _staff = null;
+    _appPermissions = null;
     _leads = [];
     _callLeads = [];
     _myTuitions = [];
@@ -184,6 +250,7 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     final sJson = prefs.getString('staff_data');
     if (sJson != null && _api.isLoggedIn) {
       _staff = json.decode(sJson);
+      _appPermissions = _parseAppPermissions({'staff': _staff});
     }
     _isInitialized = true;
     notifyListeners();
@@ -1581,6 +1648,7 @@ class StaffProvider with ChangeNotifier implements ChatSource {
         _staff = Map<String, dynamic>.from(data['staff'] as Map);
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('staff_data', json.encode(_staff));
+        await _applyAppPermissions(Map<String, dynamic>.from(data));
         notifyListeners();
       }
     } catch (e) {
@@ -1595,6 +1663,7 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     } catch (_) {}
     await _api.clearToken();
     _staff = null;
+    _appPermissions = null;
     _leads = [];
     _callLeads = [];
     _myTuitions = [];
@@ -1691,6 +1760,38 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     return false;
   }
 
+  /// Parse `app_permissions` from a login/profile response: top level
+  /// next to `staff`, or inside the `staff` map itself. Returns null
+  /// when the field is absent (old backend -> all granted).
+  Set<String>? _parseAppPermissions(Map<String, dynamic> data) {
+    final raw = data['app_permissions'] ??
+        (data['staff'] is Map
+            ? (data['staff'] as Map)['app_permissions']
+            : null);
+    if (raw is List) {
+      return raw
+          .map((e) => e.toString())
+          .where((e) => e.isNotEmpty)
+          .toSet();
+    }
+    return null;
+  }
+
+  /// Store the parsed permissions (and persist them with the session
+  /// so a cold start restores them).
+  Future<void> _applyAppPermissions(Map<String, dynamic> data) async {
+    _appPermissions = _parseAppPermissions(data);
+    if (_staff != null) {
+      if (_appPermissions == null) {
+        _staff!.remove('app_permissions');
+      } else {
+        _staff!['app_permissions'] = _appPermissions!.toList()..sort();
+      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('staff_data', json.encode(_staff));
+    }
+  }
+
   Future<void> _persistSession(Map<String, dynamic> data) async {
     if (data['token'] != null) {
       await _api.setToken(data['token'].toString());
@@ -1700,6 +1801,7 @@ class StaffProvider with ChangeNotifier implements ChatSource {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('staff_data', json.encode(_staff));
     }
+    await _applyAppPermissions(data);
     _error = null;
   }
 

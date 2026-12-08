@@ -4,6 +4,7 @@ import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
 import '../../utils/phone_mask.dart';
 import '../../widgets/premium.dart';
+import '../../widgets/no_app_access.dart';
 
 /// Create or edit a tuition from the app.
 ///
@@ -95,6 +96,11 @@ class _StaffTuitionFormScreenState extends State<StaffTuitionFormScreen> {
   }
 
   Future<void> _save() async {
+    if (!Provider.of<StaffProvider>(context, listen: false)
+        .hasPermission(
+            _isEdit ? 'app.tuition_edit' : 'app.tuition_create')) {
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
     final staff = Provider.of<StaffProvider>(context, listen: false);
@@ -142,6 +148,16 @@ class _StaffTuitionFormScreenState extends State<StaffTuitionFormScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final canSave = staff.hasPermission(
+        _isEdit ? 'app.tuition_edit' : 'app.tuition_create');
+    if (!canSave) {
+      return Scaffold(
+        appBar:
+            AppBar(title: Text(_isEdit ? 'Edit Tuition' : 'New Tuition')),
+        body: const Center(child: NoAppAccessNote()),
+      );
+    }
     return Scaffold(
       appBar: AppBar(title: Text(_isEdit ? 'Edit Tuition' : 'New Tuition')),
       body: Form(

@@ -230,12 +230,16 @@ class _StaffTeachersScreenState extends State<StaffTeachersScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final staff = Provider.of<StaffProvider>(context);
+    final canCreate = staff.hasPermission('app.teacher_create');
+    final canExport = staff.hasPermission('app.teacher_export');
     return Scaffold(
       appBar: AppBar(
         title: const Text('Teachers'),
         actions: [
-          IconButton(
-            icon: _exporting
+          if (canExport)
+            IconButton(
+              icon: _exporting
                 ? const SizedBox(
                     width: 20,
                     height: 20,
@@ -244,11 +248,12 @@ class _StaffTeachersScreenState extends State<StaffTeachersScreen> {
             tooltip: 'Export CSV',
             onPressed: _exporting ? null : _export,
           ),
-          IconButton(
-            icon: const Icon(Icons.person_add_outlined),
-            tooltip: 'Add Teacher',
-            onPressed: () => _openTeacherForm(),
-          ),
+          if (canCreate)
+            IconButton(
+              icon: const Icon(Icons.person_add_outlined),
+              tooltip: 'Add Teacher',
+              onPressed: () => _openTeacherForm(),
+            ),
         ],
       ),
       body: Consumer<StaffProvider>(
@@ -292,6 +297,10 @@ class _StaffTeachersScreenState extends State<StaffTeachersScreen> {
 
   Widget _card(dynamic item) {
     final m = item as Map<String, dynamic>? ?? {};
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final canChat = staff.hasPermission('app.chat');
+    final canEdit = staff.hasPermission('app.teacher_edit');
+    final canDelete = staff.hasPermission('app.teacher_delete');
     final name = (m['name'] ?? m['full_name'] ?? m['teacher_name'] ?? 'Teacher')
         .toString();
     final code = (m['teacher_code'] ?? m['code'] ?? '').toString();
@@ -343,9 +352,10 @@ class _StaffTeachersScreenState extends State<StaffTeachersScreen> {
                 // Per-teacher chat (M16): the per-tuition ChatScreen
                 // thread of the teacher's latest assignment. No
                 // assignment yet => no thread to open, button disabled.
-                IconButton(
-                  icon: const Icon(Icons.chat_bubble_outline, size: 20),
-                  tooltip: _asInt(m['tuition_id']) == 0
+                if (canChat)
+                  IconButton(
+                    icon: const Icon(Icons.chat_bubble_outline, size: 20),
+                    tooltip: _asInt(m['tuition_id']) == 0
                       ? 'No tuition assigned yet'
                       : 'Message about this teacher\u2019s tuition',
                   onPressed: _asInt(m['tuition_id']) == 0
@@ -363,17 +373,19 @@ class _StaffTeachersScreenState extends State<StaffTeachersScreen> {
                             ),
                           ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.edit_outlined, size: 20),
-                  tooltip: 'Edit',
-                  onPressed: () => _openTeacherForm(existing: m),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline, size: 20),
-                  color: AppTheme.errorColor,
-                  tooltip: 'Delete',
-                  onPressed: () => _deleteTeacher(m),
-                ),
+                if (canEdit)
+                  IconButton(
+                    icon: const Icon(Icons.edit_outlined, size: 20),
+                    tooltip: 'Edit',
+                    onPressed: () => _openTeacherForm(existing: m),
+                  ),
+                if (canDelete)
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline, size: 20),
+                    color: AppTheme.errorColor,
+                    tooltip: 'Delete',
+                    onPressed: () => _deleteTeacher(m),
+                  ),
               ],
             ),
             if (phone.isNotEmpty) ...[

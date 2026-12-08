@@ -20,6 +20,8 @@ import 'staff_settings_screen.dart';
 import 'staff_demos_screen.dart';
 import 'staff_guardian_requests_screen.dart';
 import 'staff_assignment_cancellations_screen.dart';
+import '../../widgets/no_app_access.dart';
+import '../auth/welcome_screen.dart';
 
 /// Staff panel home: ONE unified panel for BOTH staff websites —
 /// call.bdtuition.com (call leads, calling, call logs, demos) and
@@ -39,7 +41,80 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
   int _currentIndex = 0;
 
   /// Switch to a bottom-nav tab (used by dashboard quick actions).
-  void goToTab(int index) => setState(() => _currentIndex = index);
+  /// Tabs are keyed so the index survives hidden (unpermitted) tabs.
+  void goToTab(String key) {
+    final tabs = _visibleTabs(
+        Provider.of<StaffProvider>(context, listen: false));
+    final i = tabs.indexWhere((t) => t.key == key);
+    if (i >= 0) setState(() => _currentIndex = i);
+  }
+
+  /// Bottom-nav tabs, in order. `permission` hides the tab when the
+  /// staff member lacks it; null (Profile) is always shown — it holds
+  /// Log Out.
+  static const _allTabs = [
+    _HomeTab('my_tuition', 'My Tuition', 'My Tuition',
+        Icons.school_outlined, 'app.my_tuition'),
+    _HomeTab('dashboard', 'Staff Dashboard', 'Dashboard',
+        Icons.dashboard_outlined, 'app.dashboard'),
+    _HomeTab('call_leads', 'Call Leads', 'Call Leads',
+        Icons.call_outlined, 'app.call_leads'),
+    _HomeTab('manage', 'Manage Assignments', 'Manage',
+        Icons.assignment_turned_in_outlined, 'app.assignments'),
+    _HomeTab('tuitions', 'Manage Tuitions', 'Tuitions',
+        Icons.school_outlined, 'app.tuitions'),
+    _HomeTab('profile', 'My Profile', 'Profile', Icons.person_outline,
+        null),
+  ];
+
+  List<_HomeTab> _visibleTabs(StaffProvider staff) => _allTabs
+      .where((t) =>
+          t.permission == null || staff.hasPermission(t.permission!))
+      .toList();
+
+  Widget _tabScreen(String key) {
+    switch (key) {
+      case 'my_tuition':
+        return const StaffMyTuitionScreen();
+      case 'dashboard':
+        return const _DashboardTab();
+      case 'call_leads':
+        return const StaffLeadsScreen();
+      case 'manage':
+        return const StaffAssignmentsScreen();
+      case 'tuitions':
+        return const StaffTuitionsScreen();
+      default:
+        return const StaffProfileScreen();
+    }
+  }
+
+  Future<void> _logout() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Log out?'),
+        content:
+            const Text('Do you want to exit and log out of your account?'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Log out')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await Provider.of<StaffProvider>(context, listen: false).logout();
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const WelcomeScreen()),
+      (route) => false,
+    );
+  }
 
   @override
   void initState() {
@@ -47,59 +122,57 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final staff = Provider.of<StaffProvider>(context, listen: false);
       staff.loadDashboard();
+      staff.loadProfile();
       staff.loadUnreadCount();
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    const titles = [
-      'My Tuition',
-      'Staff Dashboard',
-      'Call Leads',
-      'Manage Assignments',
-      'Manage Tuitions',
-      'My Profile',
-    ];
-    return Scaffold(
-      appBar: AppBar(title: Text(titles[_currentIndex])),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _currentIndex,
-        onTap: (i) => setState(() => _currentIndex = i),
-        type: BottomNavigationBarType.fixed,
-        selectedItemColor: AppTheme.forest,
-        unselectedItemColor: AppTheme.muted,
-        selectedFontSize: 11,
-        unselectedFontSize: 11,
-        items: const [
-          BottomNavigationBarItem(
-              icon: Icon(Icons.school_outlined), label: 'My Tuition'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.dashboard_outlined), label: 'Dashboard'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.call_outlined), label: 'Call Leads'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.assignment_turned_in_outlined),
-              label: 'Manage'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.school_outlined), label: 'Tuitions'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.person_outline), label: 'Profile'),
-        ],
-      ),
-      body: IndexedStack(
-        index: _currentIndex,
-        children: const [
-          StaffMyTuitionScreen(),
-          _DashboardTab(),
-          StaffLeadsScreen(),
-          StaffAssignmentsScreen(),
-          StaffTuitionsScreen(),
-          StaffProfileScreen(),
-        ],
-      ),
+    return Consumer<StaffProvider>(
+      builder: (context, staff, _) {
+        // No app permissions at all: say so honestly instead of
+        // showing an empty panel.
+        if (staff.hasNoAppAccess) {
+          return NoAppAccessScreen(onLogout: _logout);
+        }
+        final tabs = _visibleTabs(staff);
+        final index = _currentIndex < tabs.length ? _currentIndex : 0;
+        return Scaffold(
+          appBar: AppBar(title: Text(tabs[index].title)),
+          bottomNavigationBar: BottomNavigationBar(
+            currentIndex: index,
+            onTap: (i) => setState(() => _currentIndex = i),
+            type: BottomNavigationBarType.fixed,
+            selectedItemColor: AppTheme.forest,
+            unselectedItemColor: AppTheme.muted,
+            selectedFontSize: 11,
+            unselectedFontSize: 11,
+            items: tabs
+                .map((t) => BottomNavigationBarItem(
+                    icon: Icon(t.icon), label: t.shortLabel))
+                .toList(),
+          ),
+          body: IndexedStack(
+            index: index,
+            children: tabs.map((t) => _tabScreen(t.key)).toList(),
+          ),
+        );
+      },
     );
   }
+}
+
+/// One bottom-nav tab of the staff home.
+class _HomeTab {
+  final String key;
+  final String title;
+  final String shortLabel;
+  final IconData icon;
+  final String? permission;
+
+  const _HomeTab(
+      this.key, this.title, this.shortLabel, this.icon, this.permission);
 }
 
 class _DashboardTab extends StatelessWidget {
@@ -195,104 +268,121 @@ class _DashboardTab extends StatelessWidget {
                 ),
                 const SizedBox(height: AppTheme.gapXl),
                 // ── Unified panel: Call side ──────────────────────────
-                const SectionHeader(
-                    eyebrow: 'Call Panel',
-                    title: 'Call Work',
-                    subtitle:
-                        'call.bdtuition.com — leads, calling, call logs and demos.'),
-                const SizedBox(height: AppTheme.gapMd),
-                _quickAction(context, Icons.school_outlined, 'My Tuition',
-                    'Tuitions assigned to you — call, approve, assign', 0),
-                const SizedBox(height: 10),
-                _quickAction(context, Icons.call_outlined, 'Call Leads',
-                    'Call guardians and update lead status', 2),
-                const SizedBox(height: 10),
-                // Real Call-DB leads (mohaqtzn_call.leads) — the call
-                // panel's own list, not the Manage tuitions above.
-                _quickAction(context, Icons.phone_in_talk_outlined,
-                    'Call Panel Leads',
-                    'Real call-panel leads: New / Called / Interested / Follow Up',
-                    null,
-                    screen: const StaffCallLeadsScreen()),
-                const SizedBox(height: 10),
-                _quickAction(context, Icons.history_outlined, 'Call Logs',
-                    'Your calls, with recordings when available', null,
-                    screen: const StaffCallLogsScreen()),
-                const SizedBox(height: 10),
-                _quickAction(context, Icons.phone_in_talk_outlined, 'My Calls',
-                    'Your call stats + filtered call history with recordings',
-                    null,
-                    screen: const StaffMyCallsScreen()),
-                const SizedBox(height: 10),
-                _quickAction(context, Icons.inbox_outlined, 'Requests',
-                    'Tutor and guardian-number requests to approve or reject',
-                    null,
-                    screen: const StaffRequestsScreen()),
-                const SizedBox(height: 10),
-                _quickAction(
-                    context,
-                    Icons.notifications_outlined,
-                    'Notifications',
-                    staff.unreadCount > 0
-                        ? '${staff.unreadCount} unread notification(s)'
-                        : 'Staff notifications inbox',
-                    null,
-                    screen: const StaffNotificationsScreen(),
-                    badge: staff.unreadCount > 0
-                        ? '${staff.unreadCount}'
-                        : null),
-                const SizedBox(height: 10),
-                _quickAction(context, Icons.school_outlined, 'Demo Classes',
-                    'Scheduled demos and OTP verification', null,
-                    screen: const StaffDemosScreen()),
-                const SizedBox(height: AppTheme.gapXl),
+                // Each shortcut is shown only with its App Permission;
+                // a section header appears only if it has any shortcut.
+                ..._dashboardSection(
+                  context,
+                  staff,
+                  eyebrow: 'Call Panel',
+                  title: 'Call Work',
+                  subtitle:
+                      'call.bdtuition.com — leads, calling, call logs and demos.',
+                  actions: [
+                    if (staff.hasPermission('app.my_tuition'))
+                      _quickAction(context, Icons.school_outlined, 'My Tuition',
+                          'Tuitions assigned to you — call, approve, assign',
+                          'my_tuition'),
+                    if (staff.hasPermission('app.call_leads'))
+                      _quickAction(context, Icons.call_outlined, 'Call Leads',
+                          'Call guardians and update lead status', 'call_leads'),
+                    if (staff.hasPermission('app.call_leads'))
+                      _quickAction(context, Icons.phone_in_talk_outlined,
+                          'Call Panel Leads',
+                          'Real call-panel leads: New / Called / Interested / Follow Up',
+                          null,
+                          screen: const StaffCallLeadsScreen()),
+                    if (staff.hasPermission('app.call_logs'))
+                      _quickAction(context, Icons.history_outlined, 'Call Logs',
+                          'Your calls, with recordings when available', null,
+                          screen: const StaffCallLogsScreen()),
+                    // My Calls is call history + stats, so it follows
+                    // the call-logs permission (no separate ability).
+                    if (staff.hasPermission('app.call_logs'))
+                      _quickAction(context, Icons.phone_in_talk_outlined,
+                          'My Calls',
+                          'Your call stats + filtered call history with recordings',
+                          null,
+                          screen: const StaffMyCallsScreen()),
+                    if (staff.hasPermission('app.tutor_requests'))
+                      _quickAction(context, Icons.inbox_outlined, 'Requests',
+                          'Tutor and guardian-number requests to approve or reject',
+                          null,
+                          screen: const StaffRequestsScreen()),
+                    if (staff.hasPermission('app.notifications'))
+                      _quickAction(
+                          context,
+                          Icons.notifications_outlined,
+                          'Notifications',
+                          staff.unreadCount > 0
+                              ? '${staff.unreadCount} unread notification(s)'
+                              : 'Staff notifications inbox',
+                          null,
+                          screen: const StaffNotificationsScreen(),
+                          badge: staff.unreadCount > 0
+                              ? '${staff.unreadCount}'
+                              : null),
+                    if (staff.hasPermission('app.demos'))
+                      _quickAction(context, Icons.school_outlined, 'Demo Classes',
+                          'Scheduled demos and OTP verification', null,
+                          screen: const StaffDemosScreen()),
+                  ],
+                ),
                 // ── Unified panel: Manage side ────────────────────────
-                const SectionHeader(
-                    eyebrow: 'Manage Panel',
-                    title: 'Manage Work',
-                    subtitle:
-                        'manage.bdtuition.com — assignments, tuitions, approvals and teachers.'),
-                const SizedBox(height: AppTheme.gapMd),
-                _quickAction(context, Icons.assignment_turned_in_outlined,
-                    'Manage Assignments',
-                    'All assignments, with Cancellation Pending badges', 3),
-                const SizedBox(height: 10),
-                _quickAction(
-                    context,
-                    Icons.cancel_schedule_send_outlined,
-                    'Cancellation Requests',
-                    'Pending cancellations — approve / reject (admin only)',
-                    null,
-                    screen: const StaffAssignmentCancellationsScreen()),
-                const SizedBox(height: 10),
-                _quickAction(context, Icons.school_outlined,
-                    'Manage Tuitions',
-                    'Tuition list, details and approval', 4),
-                const SizedBox(height: 10),
-                _quickAction(context, Icons.people_outline, 'Teachers',
-                    'Teachers you can assign to a tuition', null,
-                    screen: const StaffTeachersScreen()),
-                const SizedBox(height: 10),
-                _quickAction(context, Icons.receipt_long_outlined,
-                    'Transactions',
-                    'All transactions, receipts and office costs', null,
-                    screen: const StaffTransactionsScreen()),
-                const SizedBox(height: 10),
-                _quickAction(
-                    context,
-                    Icons.family_restroom_outlined,
-                    'Guardian Requests',
-                    'Guardians waiting for a tutor',
-                    null,
-                    screen: const StaffGuardianRequestsScreen()),
-                const SizedBox(height: 10),
-                _quickAction(context, Icons.place_outlined, 'Areas',
-                    'Manage the areas tuitions are posted in', null,
-                    screen: const StaffAreasScreen()),
-                const SizedBox(height: 10),
-                _quickAction(context, Icons.settings_outlined, 'Settings',
-                    'Your profile and the office WhatsApp numbers', null,
-                    screen: const StaffSettingsScreen()),
+                ..._dashboardSection(
+                  context,
+                  staff,
+                  eyebrow: 'Manage Panel',
+                  title: 'Manage Work',
+                  subtitle:
+                      'manage.bdtuition.com — assignments, tuitions, approvals and teachers.',
+                  actions: [
+                    if (staff.hasPermission('app.assignments'))
+                      _quickAction(
+                          context,
+                          Icons.assignment_turned_in_outlined,
+                          'Manage Assignments',
+                          'All assignments, with Cancellation Pending badges',
+                          'manage'),
+                    if (staff.hasPermission('app.cancellation_requests'))
+                      _quickAction(
+                          context,
+                          Icons.cancel_schedule_send_outlined,
+                          'Cancellation Requests',
+                          'Pending cancellations — approve / reject (admin only)',
+                          null,
+                          screen:
+                              const StaffAssignmentCancellationsScreen()),
+                    if (staff.hasPermission('app.tuitions'))
+                      _quickAction(context, Icons.school_outlined,
+                          'Manage Tuitions', 'Tuition list, details and approval',
+                          'tuitions'),
+                    if (staff.hasPermission('app.teachers'))
+                      _quickAction(context, Icons.people_outline, 'Teachers',
+                          'Teachers you can assign to a tuition', null,
+                          screen: const StaffTeachersScreen()),
+                    if (staff.hasPermission('app.transactions'))
+                      _quickAction(context, Icons.receipt_long_outlined,
+                          'Transactions',
+                          'All transactions, receipts and office costs', null,
+                          screen: const StaffTransactionsScreen()),
+                    if (staff.hasPermission('app.guardian_requests'))
+                      _quickAction(
+                          context,
+                          Icons.family_restroom_outlined,
+                          'Guardian Requests',
+                          'Guardians waiting for a tutor',
+                          null,
+                          screen: const StaffGuardianRequestsScreen()),
+                    if (staff.hasPermission('app.areas'))
+                      _quickAction(context, Icons.place_outlined, 'Areas',
+                          'Manage the areas tuitions are posted in', null,
+                          screen: const StaffAreasScreen()),
+                    if (staff.hasPermission('app.settings'))
+                      _quickAction(context, Icons.settings_outlined, 'Settings',
+                          'Your profile and the office WhatsApp numbers', null,
+                          screen: const StaffSettingsScreen()),
+                  ],
+                ),
                 const SizedBox(height: AppTheme.gapMd),
                 const Text(
                   'Counts come from the live staff API. If a count shows 0, '
@@ -313,15 +403,15 @@ class _DashboardTab extends StatelessWidget {
   /// [screen] instead pushes a full screen (Teachers, Call Logs, …).
   /// [badge] shows a small count chip (e.g. unread notifications).
   Widget _quickAction(BuildContext context, IconData icon, String title,
-      String subtitle, int? tabIndex,
+      String subtitle, String? tabKey,
       {Widget? screen, String? badge}) {
     return PremiumCard(
       onTap: () {
         if (screen != null) {
           Navigator.push(
               context, MaterialPageRoute(builder: (_) => screen));
-        } else if (tabIndex != null) {
-          _goToTab(context, tabIndex);
+        } else if (tabKey != null) {
+          _goToTab(context, tabKey);
         }
       },
       child: Row(
@@ -373,9 +463,32 @@ class _DashboardTab extends StatelessWidget {
     );
   }
 
-  void _goToTab(BuildContext context, int index) {
+  void _goToTab(BuildContext context, String key) {
     final state = context.findAncestorStateOfType<_StaffHomeScreenState>();
-    state?.goToTab(index);
+    state?.goToTab(key);
+  }
+
+  /// One dashboard section: header + actions joined with 10px gaps.
+  /// Empty when the staff member has none of the section's permissions.
+  List<Widget> _dashboardSection(
+    BuildContext context,
+    StaffProvider staff, {
+    required String eyebrow,
+    required String title,
+    required String subtitle,
+    required List<Widget> actions,
+  }) {
+    if (actions.isEmpty) return const [];
+    final out = <Widget>[
+      SectionHeader(eyebrow: eyebrow, title: title, subtitle: subtitle),
+      const SizedBox(height: AppTheme.gapMd),
+    ];
+    for (var i = 0; i < actions.length; i++) {
+      if (i > 0) out.add(const SizedBox(height: 10));
+      out.add(actions[i]);
+    }
+    out.add(const SizedBox(height: AppTheme.gapXl));
+    return out;
   }
 
   Widget _stat(String label, int value, IconData icon) {

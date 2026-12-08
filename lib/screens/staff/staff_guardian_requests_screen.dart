@@ -141,6 +141,8 @@ class _StaffGuardianRequestsScreenState
 
   Widget _card(dynamic item) {
     final m = item as Map<String, dynamic>? ?? {};
+    final canAct = Provider.of<StaffProvider>(context, listen: false)
+        .hasPermission('app.guardian_requests');
     final name = (m['guardian_name'] ?? m['name'] ?? 'Guardian').toString();
     final status = (m['status'] ?? '').toString();
     final date = (m['created_at'] ?? '').toString();
@@ -192,7 +194,7 @@ class _StaffGuardianRequestsScreenState
               _row(Icons.payments_outlined, 'Budget: ${m['budget']}'),
             if (date.isNotEmpty)
               _row(Icons.schedule_outlined, date.substring(0, date.length > 10 ? 10 : date.length)),
-            if (requestId != 0 && (isPending || canAssign)) ...[
+            if (canAct && requestId != 0 && (isPending || canAssign)) ...[
               const SizedBox(height: 12),
               Row(
                 children: [

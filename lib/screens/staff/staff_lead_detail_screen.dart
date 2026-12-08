@@ -321,6 +321,10 @@ class _StaffLeadDetailScreenState extends State<StaffLeadDetailScreen> {
     final prefUni = _pick(lead, ['preferred_university', 'prefered_university']);
     final status = (_lead?['status'] ?? 'new').toString();
     final alreadyBooked = status.toLowerCase() == 'booked';
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final canCall = staff.hasPermission('app.call_guardian');
+    final canApprove = staff.hasPermission('app.approve');
+    final canAssign = staff.hasPermission('app.assign_teacher');
 
     return Scaffold(
       appBar: AppBar(title: Text(widget.leadTitle)),
@@ -376,19 +380,22 @@ class _StaffLeadDetailScreenState extends State<StaffLeadDetailScreen> {
                         ),
                       ),
                       const SizedBox(height: AppTheme.gapMd),
-                      LoadingButton(
-                        label: 'Call Guardian',
-                        loading: _calling,
-                        onPressed: _callGuardian,
-                        icon: Icons.call_outlined,
-                      ),
+                      if (canCall)
+                        LoadingButton(
+                          label: 'Call Guardian',
+                          loading: _calling,
+                          onPressed: _callGuardian,
+                          icon: Icons.call_outlined,
+                        ),
                       const SizedBox(height: 8),
-                      const Text(
-                        'The backend rings your own phone first and bridges '
-                        'you to the guardian.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: AppTheme.slate, fontSize: 12),
-                      ),
+                      if (canCall)
+                        const Text(
+                          'The backend rings your own phone first and bridges '
+                          'you to the guardian.',
+                          textAlign: TextAlign.center,
+                          style:
+                              TextStyle(color: AppTheme.slate, fontSize: 12),
+                        ),
                       const SizedBox(height: 8),
                       OutlinedButton.icon(
                         onPressed: _calling ? null : _smsGuardian,
@@ -405,28 +412,35 @@ class _StaffLeadDetailScreenState extends State<StaffLeadDetailScreen> {
                         style: TextStyle(color: AppTheme.slate, fontSize: 12),
                       ),
                       const SizedBox(height: AppTheme.gapXl),
-                      const SectionHeader(
-                          eyebrow: 'Tuition', title: 'Approve Tuition'),
+                      if (canApprove)
+                        const SectionHeader(
+                            eyebrow: 'Tuition', title: 'Approve Tuition'),
                       const SizedBox(height: AppTheme.gapMd),
-                      LoadingButton(
-                        label: 'Approve Tuition',
-                        loading: _approving,
-                        onPressed: _approve,
-                        icon: Icons.check_circle_outline,
-                      ),
+                      if (canApprove)
+                        LoadingButton(
+                          label: 'Approve Tuition',
+                          loading: _approving,
+                          onPressed: _approve,
+                          icon: Icons.check_circle_outline,
+                        ),
                       const SizedBox(height: 8),
-                      const Text(
-                        'Approving sets the lead status to Available.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: AppTheme.slate, fontSize: 12),
-                      ),
+                      if (canApprove)
+                        const Text(
+                          'Approving sets the lead status to Available.',
+                          textAlign: TextAlign.center,
+                          style:
+                              TextStyle(color: AppTheme.slate, fontSize: 12),
+                        ),
                       const SizedBox(height: AppTheme.gapXl),
-                      const SectionHeader(
-                          eyebrow: 'Assignment', title: 'Assign a Teacher'),
+                      if (canAssign)
+                        const SectionHeader(
+                            eyebrow: 'Assignment',
+                            title: 'Assign a Teacher'),
                       const SizedBox(height: AppTheme.gapMd),
-                      Consumer<StaffProvider>(
-                        builder: (context, staff, _) {
-                          final teachers = staff.teachers;
+                      if (canAssign)
+                        Consumer<StaffProvider>(
+                          builder: (context, staff, _) {
+                            final teachers = staff.teachers;
                           return DropdownButtonFormField<int>(
                             initialValue: _selectedTeacherId,
                             decoration: const InputDecoration(
@@ -452,12 +466,13 @@ class _StaffLeadDetailScreenState extends State<StaffLeadDetailScreen> {
                         },
                       ),
                       const SizedBox(height: 12),
-                      LoadingButton(
-                        label: 'Assign Teacher',
-                        loading: _assigning,
-                        onPressed: alreadyBooked ? null : _assignTeacher,
-                        icon: Icons.assignment_turned_in_outlined,
-                      ),
+                      if (canAssign)
+                        LoadingButton(
+                          label: 'Assign Teacher',
+                          loading: _assigning,
+                          onPressed: alreadyBooked ? null : _assignTeacher,
+                          icon: Icons.assignment_turned_in_outlined,
+                        ),
                       if (alreadyBooked) ...[
                         const SizedBox(height: 8),
                         const Text(

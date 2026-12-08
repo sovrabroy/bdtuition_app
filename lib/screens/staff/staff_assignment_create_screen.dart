@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
 import '../../widgets/premium.dart';
+import '../../widgets/no_app_access.dart';
 
 /// Standalone assignment create screen (M19): pick a tuition and a
 /// teacher and create the assignment directly — not only via the
@@ -126,6 +127,14 @@ class _StaffAssignmentCreateScreenState
 
   @override
   Widget build(BuildContext context) {
+    final canCreate = Provider.of<StaffProvider>(context)
+        .hasPermission('app.assignment_create');
+    if (!canCreate) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('New Assignment')),
+        body: const Center(child: NoAppAccessNote()),
+      );
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('New Assignment')),
       body: Consumer<StaffProvider>(

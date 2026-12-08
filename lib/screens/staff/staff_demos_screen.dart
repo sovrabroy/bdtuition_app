@@ -40,6 +40,8 @@ class _StaffDemosScreenState extends State<StaffDemosScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final canDemos = Provider.of<StaffProvider>(context)
+        .hasPermission('app.demos');
     return Scaffold(
       appBar: AppBar(
         title: const Text('Demo Classes'),
@@ -47,7 +49,7 @@ class _StaffDemosScreenState extends State<StaffDemosScreen> {
           IconButton(
             icon: const Icon(Icons.add_outlined),
             tooltip: 'Schedule demo',
-            onPressed: _openSchedule,
+            onPressed: canDemos ? _openSchedule : null,
           ),
         ],
       ),
@@ -73,14 +75,15 @@ class _StaffDemosScreenState extends State<StaffDemosScreen> {
                                   action: Column(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      ElevatedButton.icon(
-                                        onPressed: _openSchedule,
-                                        icon: const Icon(
-                                            Icons.add_outlined,
-                                            size: 19),
-                                        label:
-                                            const Text('Schedule Demo'),
-                                      ),
+                                      if (staff.hasPermission('app.demos'))
+                                        ElevatedButton.icon(
+                                          onPressed: _openSchedule,
+                                          icon: const Icon(
+                                              Icons.add_outlined,
+                                              size: 19),
+                                          label:
+                                              const Text('Schedule Demo'),
+                                        ),
                                       const SizedBox(height: 8),
                                       OutlinedButton.icon(
                                         onPressed: staff.loadDemos,

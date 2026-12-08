@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
 import '../../widgets/premium.dart';
+import '../../widgets/no_app_access.dart';
 
 /// Real Call-DB leads: rows of mohaqtzn_call.leads (8,055), the call
 /// panel's own lead list — NOT the Manage tuitions shown on the
@@ -160,6 +161,8 @@ class _StaffCallLeadsScreenState extends State<StaffCallLeadsScreen> {
 
   Widget _card(dynamic item) {
     final m = item as Map<String, dynamic>? ?? {};
+    final canCall = Provider.of<StaffProvider>(context, listen: false)
+        .hasPermission('app.call_guardian');
     final id = m['id'];
     final leadId = id is int ? id : int.tryParse('$id') ?? 0;
     final name = (m['name'] ?? 'Lead').toString();
@@ -196,22 +199,26 @@ class _StaffCallLeadsScreenState extends State<StaffCallLeadsScreen> {
               _row(Icons.schedule_outlined,
                   m['created_at'].toString().substring(0, 10)),
             const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: LoadingButton(
-                label: calling ? 'Calling…' : 'Call Guardian',
+            if (canCall)
+              SizedBox(
+                width: double.infinity,
+                child: LoadingButton(
+                  label: calling ? 'Calling…' : 'Call Guardian',
                 loading: calling,
                 onPressed: leadId == 0 ? null : () => _callLead(leadId),
                 icon: Icons.call_outlined,
               ),
             ),
-            const SizedBox(height: 6),
-            const Text(
-              'The backend rings your own phone first and bridges you '
-              'to the guardian.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: AppTheme.slate, fontSize: 12),
-            ),
+            if (canCall) ...[
+              const SizedBox(height: 6),
+              const Text(
+                'The backend rings your own phone first and bridges you '
+                'to the guardian.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppTheme.slate, fontSize: 12),
+              ),
+            ] else
+              const NoAppAccessNote(),
           ],
         ),
       ),

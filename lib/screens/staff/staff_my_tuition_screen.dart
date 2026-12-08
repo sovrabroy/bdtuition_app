@@ -191,7 +191,9 @@ class _StaffMyTuitionScreenState extends State<StaffMyTuitionScreen> {
                             Text('$name ($cnt)'),
                             const SizedBox(width: 2),
                             InkWell(
-                              onTap: () => _deleteFolder(fid, name),
+                              onTap: staff.hasPermission('app.my_tuition')
+                                  ? () => _deleteFolder(fid, name)
+                                  : null,
                               child: const Icon(Icons.close, size: 15),
                             ),
                           ],
@@ -208,13 +210,14 @@ class _StaffMyTuitionScreenState extends State<StaffMyTuitionScreen> {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _folderCtrl,
+            if (staff.hasPermission('app.my_tuition'))
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _folderCtrl,
                       decoration: const InputDecoration(
                         hintText: 'New folder name',
                         isDense: true,
@@ -492,6 +495,9 @@ class _MyTuitionCardState extends State<_MyTuitionCard> {
 
   @override
   Widget build(BuildContext context) {
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final canCall = staff.hasPermission('app.call_guardian');
+    final canManage = staff.hasPermission('app.my_tuition');
     final t = _t;
     final serial = (t['serial_no'] ?? '').toString();
     final status = (t['status'] ?? '').toString();
@@ -591,8 +597,9 @@ class _MyTuitionCardState extends State<_MyTuitionCard> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                ElevatedButton.icon(
-                  onPressed: _calling ? null : _callNow,
+                if (canCall)
+                  ElevatedButton.icon(
+                    onPressed: _calling ? null : _callNow,
                   icon: const Icon(Icons.call_outlined, size: 18),
                   label: Text(_calling ? 'Calling…' : 'Call Now'),
                   style: ElevatedButton.styleFrom(
@@ -600,8 +607,9 @@ class _MyTuitionCardState extends State<_MyTuitionCard> {
                     foregroundColor: Colors.white,
                   ),
                 ),
-                OutlinedButton.icon(
-                  onPressed: () => _openStatusSheet(context),
+                if (canManage)
+                  OutlinedButton.icon(
+                    onPressed: () => _openStatusSheet(context),
                   icon: const Icon(Icons.flag_outlined, size: 18),
                   label: const Text('Status'),
                 ),
@@ -620,12 +628,13 @@ class _MyTuitionCardState extends State<_MyTuitionCard> {
                   icon: const Icon(Icons.visibility_outlined, size: 18),
                   label: const Text('View Details'),
                 ),
-                OutlinedButton.icon(
-                  onPressed: () => _openEditSheet(context),
+                if (canManage)
+                  OutlinedButton.icon(
+                    onPressed: () => _openEditSheet(context),
                   icon: const Icon(Icons.edit_outlined, size: 18),
                   label: const Text('Edit'),
                 ),
-                if (!cancelPending && !isCancelled)
+                if (canManage && !cancelPending && !isCancelled)
                   OutlinedButton.icon(
                     onPressed: () =>
                         setState(() => _showCancel = !_showCancel),
@@ -637,7 +646,7 @@ class _MyTuitionCardState extends State<_MyTuitionCard> {
                   ),
               ],
             ),
-            if (_showCancel) ...[
+            if (canManage && _showCancel) ...[
               const SizedBox(height: 10),
               TextField(
                 controller: _cancelCtrl,
@@ -691,21 +700,23 @@ class _MyTuitionCardState extends State<_MyTuitionCard> {
               }).toList(),
             ),
             const SizedBox(height: 8),
-            TextField(
-              controller: _noteCtrl,
-              maxLines: 2,
-              decoration: const InputDecoration(
-                hintText: 'Add a note…',
-                border: OutlineInputBorder(),
+            if (canManage) ...[
+              TextField(
+                controller: _noteCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  hintText: 'Add a note…',
+                  border: OutlineInputBorder(),
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            LoadingButton(
-              label: 'Add Note',
-              loading: _savingNote,
-              onPressed: _addNote,
-              icon: Icons.note_add_outlined,
-            ),
+              const SizedBox(height: 8),
+              LoadingButton(
+                label: 'Add Note',
+                loading: _savingNote,
+                onPressed: _addNote,
+                icon: Icons.note_add_outlined,
+              ),
+            ],
             if (notes.isNotEmpty) ...[
               const SizedBox(height: 10),
               ...notes.take(5).map((n) {
@@ -745,11 +756,12 @@ class _MyTuitionCardState extends State<_MyTuitionCard> {
               }),
             ],
             const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: folderValue,
+            if (canManage)
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: folderValue,
                     decoration:
                         const InputDecoration(labelText: 'Folder', isDense: true),
                     items: [
@@ -1224,6 +1236,9 @@ class _StaffMyTuitionDetailScreenState
 
   @override
   Widget build(BuildContext context) {
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final canApprove = staff.hasPermission('app.approve');
+    final canAssign = staff.hasPermission('app.assign_teacher');
     final t = _tuition ?? {};
     final hasCalled = _asBool(t['has_called']);
     final approved = _asBool(t['approved']);
@@ -1298,17 +1313,20 @@ class _StaffMyTuitionDetailScreenState
                         ),
                       ),
                       const SizedBox(height: AppTheme.gapXl),
-                      const SectionHeader(
-                          eyebrow: 'Flow', title: 'Call → Approve → Assign'),
+                      if (canApprove || canAssign)
+                        const SectionHeader(
+                            eyebrow: 'Flow',
+                            title: 'Call → Approve → Assign'),
                       const SizedBox(height: AppTheme.gapMd),
-                      LoadingButton(
-                        label: 'Approve Tuition',
-                        loading: _approving,
+                      if (canApprove)
+                        LoadingButton(
+                          label: 'Approve Tuition',
+                          loading: _approving,
                         // Disabled until a call is logged — "Call first".
                         onPressed: hasCalled ? _approve : null,
                         icon: Icons.check_circle_outline,
                       ),
-                      if (!hasCalled) ...[
+                      if (canApprove && !hasCalled) ...[
                         const SizedBox(height: 8),
                         const Text(
                           'Call first — approve unlocks after you call the guardian.',
@@ -1316,7 +1334,7 @@ class _StaffMyTuitionDetailScreenState
                           style:
                               TextStyle(color: AppTheme.slate, fontSize: 12),
                         ),
-                      ] else if (approved) ...[
+                      ] else if (canApprove && approved) ...[
                         const SizedBox(height: 8),
                         const Text(
                           'Approved ✓ — a teacher can now be assigned.',
@@ -1326,14 +1344,15 @@ class _StaffMyTuitionDetailScreenState
                         ),
                       ],
                       const SizedBox(height: 12),
-                      LoadingButton(
-                        label: 'Assign Teacher',
-                        loading: _assigning,
+                      if (canAssign)
+                        LoadingButton(
+                          label: 'Assign Teacher',
+                          loading: _assigning,
                         // Disabled until approved — "Approve first".
                         onPressed: approved ? _openTeacherPicker : null,
                         icon: Icons.assignment_turned_in_outlined,
                       ),
-                      if (!approved) ...[
+                      if (canAssign && !approved) ...[
                         const SizedBox(height: 8),
                         const Text(
                           'Approve first — assigning unlocks after approval.',

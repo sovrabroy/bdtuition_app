@@ -186,10 +186,14 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
     return Consumer<StaffProvider>(
       builder: (context, staff, _) {
         final selecting = _selected.isNotEmpty;
+        final canCreate = staff.hasPermission('app.tuition_create');
+        final canEdit = staff.hasPermission('app.tuition_edit');
+        final canDelete = staff.hasPermission('app.tuition_delete');
         return Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            if (canCreate)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: Row(
                 children: [
                   Expanded(
@@ -212,7 +216,7 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
                 ],
               ),
             ),
-            if (selecting)
+            if (selecting && (canEdit || canDelete))
               Container(
                 margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 padding:
@@ -230,8 +234,9 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
                       onPressed: () => setState(_selected.clear),
                       child: const Text('Clear'),
                     ),
-                    PopupMenuButton<String>(
-                      tooltip: 'Set status',
+                    if (canEdit)
+                      PopupMenuButton<String>(
+                        tooltip: 'Set status',
                       onSelected: _bulkStatus,
                       itemBuilder: (_) => const [
                         PopupMenuItem(
@@ -250,16 +255,17 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
                       ),
                     ),
                     const SizedBox(width: 4),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline,
-                          color: AppTheme.errorColor),
-                      tooltip: 'Delete selected',
-                      onPressed: _busy ? null : _bulkDelete,
-                    ),
+                    if (canDelete)
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline,
+                            color: AppTheme.errorColor),
+                        tooltip: 'Delete selected',
+                        onPressed: _busy ? null : _bulkDelete,
+                      ),
                   ],
                 ),
               ),
-            if (selecting)
+            if (selecting && (canEdit || canDelete))
               const Padding(
                 padding: EdgeInsets.fromLTRB(16, 6, 16, 0),
                 child: Text(
@@ -309,6 +315,12 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
 
   Widget _card(dynamic item) {
     final m = item as Map<String, dynamic>? ?? {};
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final canCall = staff.hasPermission('app.call_guardian');
+    final canChat = staff.hasPermission('app.chat');
+    final canEdit = staff.hasPermission('app.tuition_edit');
+    final canDelete = staff.hasPermission('app.tuition_delete');
+    final canBulk = canEdit || canDelete;
     final code = (m['tuition_code'] ?? m['code'] ?? '').toString();
     final status = (m['status'] ?? '').toString();
     final id = _idOf(item);
@@ -330,7 +342,7 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
                     ),
                   ),
                 ),
-        onLongPress: id == null
+        onLongPress: id == null || !canBulk
             ? null
             : () => setState(() {
                   selected ? _selected.remove(id) : _selected.add(id);
@@ -343,7 +355,7 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
                 if (_selected.isNotEmpty)
                   Checkbox(
                     value: selected,
-                    onChanged: id == null
+                    onChanged: id == null || !canBulk
                         ? null
                         : (v) => setState(() {
                               v == true
@@ -405,16 +417,18 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
             const SizedBox(height: 8),
             Row(
               children: [
-                IconButton(
-                  icon: const Icon(Icons.call_outlined, size: 20),
-                  tooltip: 'Call guardian (Issabel — number stays masked)',
+                if (canCall)
+                  IconButton(
+                    icon: const Icon(Icons.call_outlined, size: 20),
+                    tooltip: 'Call guardian (Issabel — number stays masked)',
                   onPressed: (id == null || _busy)
                       ? null
                       : () => _callGuardian(id),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.chat_bubble_outline, size: 20),
-                  tooltip: 'Message about this tuition',
+                if (canChat)
+                  IconButton(
+                    icon: const Icon(Icons.chat_bubble_outline, size: 20),
+                    tooltip: 'Message about this tuition',
                   onPressed: id == null
                       ? null
                       : () => Navigator.push(
@@ -430,15 +444,17 @@ class _StaffTuitionsScreenState extends State<StaffTuitionsScreen> {
                             ),
                           ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.edit_outlined, size: 20),
-                  tooltip: 'Edit tuition',
-                  onPressed: () => _openForm(
-                      Map<String, dynamic>.from(m)),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline, size: 20),
-                  tooltip: 'Delete tuition',
+                if (canEdit)
+                  IconButton(
+                    icon: const Icon(Icons.edit_outlined, size: 20),
+                    tooltip: 'Edit tuition',
+                    onPressed: () => _openForm(
+                        Map<String, dynamic>.from(m)),
+                  ),
+                if (canDelete)
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline, size: 20),
+                    tooltip: 'Delete tuition',
                   onPressed: (id == null || _busy)
                       ? null
                       : () => _deleteOne(

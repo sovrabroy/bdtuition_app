@@ -43,6 +43,9 @@ class _StaffAssignmentsScreenState extends State<StaffAssignmentsScreen> {
   Widget build(BuildContext context) {
     return Consumer<StaffProvider>(
       builder: (context, staff, _) {
+        final canCreate = staff.hasPermission('app.assignment_create');
+        final canCancelReq =
+            staff.hasPermission('app.cancellation_requests');
         return Column(
           children: [
             Padding(
@@ -64,14 +67,16 @@ class _StaffAssignmentsScreenState extends State<StaffAssignmentsScreen> {
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        await Navigator.push(
+            if (canCreate || canCancelReq)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                child: Row(
+                  children: [
+                    if (canCreate)
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            await Navigator.push(
                           context,
                           MaterialPageRoute(
                             builder: (_) =>
@@ -86,16 +91,18 @@ class _StaffAssignmentsScreenState extends State<StaffAssignmentsScreen> {
                           minimumSize: const Size(0, 40)),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              const StaffAssignmentCancellationsScreen(),
+                  if (canCreate && canCancelReq)
+                    const SizedBox(width: 10),
+                  if (canCancelReq)
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                const StaffAssignmentCancellationsScreen(),
+                          ),
                         ),
-                      ),
                       icon:
                           const Icon(Icons.cancel_schedule_send_outlined,
                               size: 18),

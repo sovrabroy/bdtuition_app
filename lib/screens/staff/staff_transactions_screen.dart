@@ -132,13 +132,17 @@ class _StaffTransactionsScreenState extends State<StaffTransactionsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final canCreate = Provider.of<StaffProvider>(context)
+        .hasPermission('app.transaction_create');
     return Scaffold(
       appBar: AppBar(title: const Text('Transactions')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _addTransaction,
-        icon: const Icon(Icons.add_outlined),
-        label: const Text('Add'),
-      ),
+      floatingActionButton: canCreate
+          ? FloatingActionButton.extended(
+              onPressed: _addTransaction,
+              icon: const Icon(Icons.add_outlined),
+              label: const Text('Add'),
+            )
+          : null,
       body: Consumer<StaffProvider>(
         builder: (context, staff, _) {
           final sources = staff.transactionSources;

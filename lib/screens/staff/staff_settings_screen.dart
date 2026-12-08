@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
 import '../../widgets/premium.dart';
+import '../../widgets/no_app_access.dart';
 
 /// Settings (M37 + M38): edit the logged-in staff member's own
 /// profile (name / phone / extension — never username, password,
@@ -102,6 +103,8 @@ class _StaffSettingsScreenState extends State<StaffSettingsScreen> {
       appBar: AppBar(title: const Text('Settings')),
       body: Consumer<StaffProvider>(
         builder: (context, staff, _) {
+          final canEditProfile = staff.hasPermission('app.profile_edit');
+          final canSettings = staff.hasPermission('app.settings');
           // Keep the WhatsApp fields in sync when the server values
           // arrive after the first build.
           final wa = (staff.settings['whatsapp_number'] ?? '').toString();
@@ -115,6 +118,8 @@ class _StaffSettingsScreenState extends State<StaffSettingsScreen> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (!canEditProfile && !canSettings)
+                const NoAppAccessNote(),
               const SectionHeader(
                   eyebrow: 'Profile', title: 'My Profile'),
               const SizedBox(height: AppTheme.gapMd),
@@ -147,12 +152,13 @@ class _StaffSettingsScreenState extends State<StaffSettingsScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    LoadingButton(
-                      label: _savingProfile ? 'Saving…' : 'Save Profile',
-                      loading: _savingProfile,
-                      onPressed: _savingProfile ? null : _saveProfile,
-                      icon: Icons.save_outlined,
-                    ),
+                    if (canEditProfile)
+                      LoadingButton(
+                        label: _savingProfile ? 'Saving…' : 'Save Profile',
+                        loading: _savingProfile,
+                        onPressed: _savingProfile ? null : _saveProfile,
+                        icon: Icons.save_outlined,
+                      ),
                   ],
                 ),
               ),
@@ -194,14 +200,15 @@ class _StaffSettingsScreenState extends State<StaffSettingsScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    LoadingButton(
-                      label:
-                          _savingWhatsapp ? 'Saving…' : 'Save WhatsApp',
-                      loading: _savingWhatsapp,
-                      onPressed:
-                          _savingWhatsapp ? null : _saveWhatsapp,
-                      icon: Icons.save_outlined,
-                    ),
+                    if (canSettings)
+                      LoadingButton(
+                        label:
+                            _savingWhatsapp ? 'Saving…' : 'Save WhatsApp',
+                        loading: _savingWhatsapp,
+                        onPressed:
+                            _savingWhatsapp ? null : _saveWhatsapp,
+                        icon: Icons.save_outlined,
+                      ),
                   ],
                 ),
               ),

@@ -264,13 +264,15 @@ class _StaffCallLogsScreenState extends State<StaffCallLogsScreen> {
               _row(Icons.timer_outlined, 'Duration: ${m['duration']}'),
             if (note.isNotEmpty) _row(Icons.note_outlined, note),
             const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: recording.isEmpty
-                        ? null
-                        : () => _openRecording(recording),
+            if (Provider.of<StaffProvider>(context, listen: false)
+                .hasPermission('app.recordings'))
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: recording.isEmpty
+                          ? null
+                          : () => _openRecording(recording),
                     icon: const Icon(Icons.play_circle_outline, size: 18),
                     label: Text(recording.isEmpty
                         ? 'No recording'

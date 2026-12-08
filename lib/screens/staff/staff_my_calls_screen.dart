@@ -308,8 +308,17 @@ class _StaffMyCallsScreenState extends State<StaffMyCallsScreen> {
               style:
                   OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
             )
+          else if (Provider.of<StaffProvider>(context, listen: false)
+              .hasPermission('app.recordings'))
+            CallRecordingPlayer(url: recording, label: guardian)
           else
-            CallRecordingPlayer(url: recording, label: guardian),
+            OutlinedButton.icon(
+              onPressed: null,
+              icon: const Icon(Icons.play_circle_outline, size: 18),
+              label: const Text('Recording — no access'),
+              style: OutlinedButton.styleFrom(
+                  minimumSize: Size(0, 44)),
+            ),
         ],
       ),
     );

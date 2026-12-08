@@ -226,8 +226,7 @@ class StaffApiService {
 
   // ==================== REQUESTS ====================
 
-  /// Requests queue: ?kind=tutor|guardian_number&status=…
-  /// Returns requests + guardian_number_requests_available.
+  /// Requests queue: ?kind=tutor&status=…
   Future<Response> getRequests({String? kind, String? status}) {
     return _dio.get(ApiConfig.staffRequests, queryParameters: {
       if (kind != null && kind.isNotEmpty) 'kind': kind,
@@ -241,7 +240,7 @@ class StaffApiService {
   Future<Response> rejectRequest(String id) =>
       _dio.post(ApiConfig.staffRequestReject(id));
 
-  /// Delete a pending/rejected request (tutor or guardian-number).
+  /// Delete a pending/rejected teacher request.
   Future<Response> deleteRequest(String id) =>
       _dio.delete(ApiConfig.staffRequestDelete(id));
 
@@ -393,30 +392,6 @@ class StaffApiService {
         'demo_id': ?demoId,
         'tuition_id': ?tuitionId,
       });
-
-  /// Guardian tutor requests waiting for a staff member to act on.
-  Future<Response> getGuardianRequests() =>
-      _dio.get(ApiConfig.staffGuardianRequests);
-
-  /// Approve a pending guardian request (pending -> processing).
-  Future<Response> approveGuardianRequest(int id) =>
-      _dio.post(ApiConfig.staffGuardianRequestApprove(id));
-
-  /// Reject a pending guardian request (pending -> rejected).
-  Future<Response> rejectGuardianRequest(int id) =>
-      _dio.post(ApiConfig.staffGuardianRequestReject(id));
-
-  /// Assign a teacher to a guardian request. The server copies the
-  /// request into a real tuition, creates the assignment (lead becomes
-  /// Booked automatically) and marks the request done.
-  Future<Response> assignTeacherToRequest({
-    required int requestId,
-    required int teacherId,
-  }) {
-    return _dio.post(
-        ApiConfig.staffGuardianRequestAssignTeacher(requestId),
-        data: {'teacher_id': teacherId});
-  }
 
   /// Real Call-DB leads (mohaqtzn_call.leads) — NOT the Manage tuitions
   /// shown in the Tuitions tab. Statuses: New / Called / Interested /

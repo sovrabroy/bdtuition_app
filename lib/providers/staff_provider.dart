@@ -31,7 +31,6 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   Map<String, dynamic> _callLogsPagination = {};
   List<dynamic> _demos = [];
   List<dynamic> _checkIns = [];
-  List<dynamic> _guardianRequests = [];
   // ---- My Calls ----
   Map<String, dynamic> _myCallsStats = {};
   bool _myCallsStatsLoading = false;
@@ -41,9 +40,8 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   // ---- Assignment cancellation requests (pending list) ----
   List<dynamic> _assignmentCancellations = [];
   bool _assignmentCancellationsLoading = false;
-  // ---- Requests queue (tutor + guardian-number) ----
+  // ---- Requests queue (teacher requests only) ----
   List<dynamic> _requests = [];
-  bool? _guardianNumberRequestsAvailable;
   bool _requestsLoading = false;
   // ---- Staff notifications ----
   List<dynamic> _staffNotifications = [];
@@ -82,7 +80,6 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   bool _callLogsLoading = false;
   bool _demosLoading = false;
   bool _checkInsLoading = false;
-  bool _guardianRequestsLoading = false;
   String? _error;
   bool _isInitialized = false;
 
@@ -96,7 +93,6 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   Map<String, dynamic> get callLogsPagination => _callLogsPagination;
   List<dynamic> get demos => _demos;
   List<dynamic> get checkIns => _checkIns;
-  List<dynamic> get guardianRequests => _guardianRequests;
   Map<String, dynamic> get myCallsStats => _myCallsStats;
   bool get myCallsStatsLoading => _myCallsStatsLoading;
   String get assignmentsView => _assignmentsView;
@@ -105,8 +101,6 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   bool get assignmentCancellationsLoading =>
       _assignmentCancellationsLoading;
   List<dynamic> get requests => _requests;
-  bool? get guardianNumberRequestsAvailable =>
-      _guardianNumberRequestsAvailable;
   bool get requestsLoading => _requestsLoading;
   List<dynamic> get staffNotifications => _staffNotifications;
   int get unreadCount => _unreadCount;
@@ -166,7 +160,6 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     'app.assignment_create',
     'app.assignment_edit',
     'app.assignment_comment',
-    'app.guardian_requests',
     'app.tutor_requests',
     'app.transactions',
     'app.transaction_create',
@@ -218,7 +211,6 @@ class StaffProvider with ChangeNotifier implements ChatSource {
   bool get callLogsLoading => _callLogsLoading;
   bool get demosLoading => _demosLoading;
   bool get checkInsLoading => _checkInsLoading;
-  bool get guardianRequestsLoading => _guardianRequestsLoading;
   String? get error => _error;
   bool get isLoggedIn => _api.isLoggedIn && _staff != null;
   bool get isInitialized => _isInitialized;
@@ -735,73 +727,6 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     }
     _checkInsLoading = false;
     notifyListeners();
-  }
-
-  Future<void> loadGuardianRequests() async {
-    _guardianRequestsLoading = true;
-    _error = null;
-    notifyListeners();
-    try {
-      final res = await _api.getGuardianRequests();
-      final data = res.data;
-      if (data is Map && data['success'] == true) {
-        _guardianRequests =
-            maskPhoneFieldsInList((data['requests'] as List?) ??
-                (data['data'] as List?) ??
-                []);
-      } else if (data is Map) {
-        _error = data['message']?.toString();
-      }
-    } catch (e) {
-      _error = _errorMessage(e);
-    }
-    _guardianRequestsLoading = false;
-    notifyListeners();
-  }
-
-  /// Approve a pending guardian request (pending -> processing).
-  Future<Map<String, dynamic>> approveGuardianRequest(int id) async {
-    try {
-      final res = await _api.approveGuardianRequest(id);
-      final data = Map<String, dynamic>.from(res.data as Map);
-      if (data['success'] == true) await loadGuardianRequests();
-      return data;
-    } catch (e) {
-      return {'success': false, 'message': _errorMessage(e)};
-    }
-  }
-
-  /// Reject a pending guardian request (pending -> rejected).
-  Future<Map<String, dynamic>> rejectGuardianRequest(int id) async {
-    try {
-      final res = await _api.rejectGuardianRequest(id);
-      final data = Map<String, dynamic>.from(res.data as Map);
-      if (data['success'] == true) await loadGuardianRequests();
-      return data;
-    } catch (e) {
-      return {'success': false, 'message': _errorMessage(e)};
-    }
-  }
-
-  /// Assign a teacher to a guardian request (server creates the tuition
-  /// and the assignment; request becomes done).
-  Future<Map<String, dynamic>> assignTeacherToRequest({
-    required int requestId,
-    required int teacherId,
-  }) async {
-    try {
-      final res = await _api.assignTeacherToRequest(
-          requestId: requestId, teacherId: teacherId);
-      final data = Map<String, dynamic>.from(res.data as Map);
-      if (data['success'] == true) {
-        await loadGuardianRequests();
-        await loadTuitions();
-        await loadAssignments();
-      }
-      return data;
-    } catch (e) {
-      return {'success': false, 'message': _errorMessage(e)};
-    }
   }
 
   /// Create a tuition from the app (always created as New).
@@ -1415,8 +1340,6 @@ class StaffProvider with ChangeNotifier implements ChatSource {
         _requests = maskPhoneFieldsInList((data['requests'] as List?) ??
             (data['data'] as List?) ??
             []);
-        final avail = data['guardian_number_requests_available'];
-        if (avail is bool) _guardianNumberRequestsAvailable = avail;
       } else if (data is Map) {
         _error = data['message']?.toString();
       }
@@ -1648,13 +1571,11 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     _callLogsPagination = {};
     _demos = [];
     _checkIns = [];
-    _guardianRequests = [];
     _myCallsStats = {};
     _assignmentReport = {};
     _assignmentCancellations = [];
     _assignmentsView = 'all';
     _requests = [];
-    _guardianNumberRequestsAvailable = null;
     _staffNotifications = [];
     _unreadCount = 0;
     _transactions = [];

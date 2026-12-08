@@ -101,10 +101,8 @@ class ApiConfig {
   static const String staffTeachersExport = '/staff/teachers/export';
   // My Calls stats: totals for the staff member's own calls.
   static const String staffMyCallsStats = '/staff/my-calls/stats';
-  // Requests queue (tutor + guardian-number requests). The id is the
-  // composite string the backend returns ('tutor:12' /
-  // 'guardian_number:12') — a plain int would silently route a
-  // guardian-number decision to the tutor table.
+  // Requests queue (teacher requests only). The id is the
+  // composite string the backend returns ('tutor:12').
   static const String staffRequests = '/staff/requests';
   static String staffRequestApprove(String id) => '/staff/requests/$id/approve';
   static String staffRequestReject(String id) => '/staff/requests/$id/reject';
@@ -148,13 +146,6 @@ class ApiConfig {
   // Staff view of teacher check-ins (server-computed genuine-visit flag).
   // Optional query: ?demo_id=… or ?tuition_id=…
   static const String staffCheckIns = '/staff/check-ins';
-  static const String staffGuardianRequests = '/staff/guardian-requests';
-  static String staffGuardianRequestApprove(int id) =>
-      '/staff/guardian-requests/$id/approve';
-  static String staffGuardianRequestReject(int id) =>
-      '/staff/guardian-requests/$id/reject';
-  static String staffGuardianRequestAssignTeacher(int id) =>
-      '/staff/guardian-requests/$id/assign-teacher';
   // Masked click-to-call: backend originates the call via Issabel (Asterisk).
   // The guardian number never comes to the app — the teacher only triggers a
   // call and their own phone rings, then gets bridged to the guardian.

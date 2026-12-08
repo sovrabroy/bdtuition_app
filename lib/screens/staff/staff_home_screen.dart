@@ -15,7 +15,6 @@ import 'staff_notifications_screen.dart';
 import 'staff_transactions_screen.dart';
 import 'staff_areas_screen.dart';
 import 'staff_demos_screen.dart';
-import 'staff_guardian_requests_screen.dart';
 import '../../widgets/no_app_access.dart';
 import '../auth/welcome_screen.dart';
 
@@ -276,9 +275,6 @@ class _DashboardTab extends StatelessWidget {
                         Icons.school_outlined),
                     _stat('Teachers', countOf('total_teachers'),
                         Icons.people_outline),
-                    _stat('Guardian Requests',
-                        countOf('total_guardian_requests'),
-                        Icons.family_restroom_outlined),
                   ],
                 ),
                 const SizedBox(height: AppTheme.gapXl),
@@ -308,8 +304,8 @@ class _DashboardTab extends StatelessWidget {
                           screen: const StaffMyCallsScreen()),
                     if (staff.hasPermission('app.tutor_requests'))
                       _quickAction(context, Icons.inbox_outlined,
-                          'Tutor & Number Requests',
-                          'Tutor and guardian-number requests to approve or reject',
+                          'Teacher Requests',
+                          'Teacher requests to approve or reject',
                           screen: const StaffRequestsScreen()),
                     if (staff.hasPermission('app.notifications'))
                       _quickAction(
@@ -353,13 +349,6 @@ class _DashboardTab extends StatelessWidget {
                           'Transactions',
                           'All transactions, receipts and office costs',
                           screen: const StaffTransactionsScreen()),
-                    if (staff.hasPermission('app.guardian_requests'))
-                      _quickAction(
-                          context,
-                          Icons.family_restroom_outlined,
-                          'Guardian Requests',
-                          'Guardians waiting for a tutor',
-                          screen: const StaffGuardianRequestsScreen()),
                     if (staff.hasPermission('app.areas'))
                       _quickAction(context, Icons.place_outlined, 'Areas',
                           'Manage the areas tuitions are posted in',

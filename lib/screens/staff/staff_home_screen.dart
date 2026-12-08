@@ -138,20 +138,36 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
         }
         final tabs = _visibleTabs(staff);
         final index = _currentIndex < tabs.length ? _currentIndex : 0;
+        // The My Tuition tab renders its own dark teal header (title +
+        // count badge + refresh), so the home AppBar is hidden there —
+        // otherwise the title would appear twice.
+        final isMyTuition = tabs[index].key == 'my_tuition';
         return Scaffold(
-          appBar: AppBar(title: Text(tabs[index].title)),
-          bottomNavigationBar: BottomNavigationBar(
-            currentIndex: index,
-            onTap: (i) => setState(() => _currentIndex = i),
-            type: BottomNavigationBarType.fixed,
-            selectedItemColor: AppTheme.forest,
-            unselectedItemColor: AppTheme.muted,
-            selectedFontSize: 11,
-            unselectedFontSize: 11,
-            items: tabs
-                .map((t) => BottomNavigationBarItem(
-                    icon: Icon(t.icon), label: t.shortLabel))
-                .toList(),
+          appBar: isMyTuition
+              ? null
+              : AppBar(title: Text(tabs[index].title)),
+          bottomNavigationBar: Container(
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(
+                top: BorderSide(color: Color(0xFFE2E8EC)),
+              ),
+            ),
+            child: BottomNavigationBar(
+              currentIndex: index,
+              onTap: (i) => setState(() => _currentIndex = i),
+              type: BottomNavigationBarType.fixed,
+              backgroundColor: Colors.white,
+              elevation: 0,
+              selectedItemColor: const Color(0xFF0F4C5C),
+              unselectedItemColor: const Color(0xFF5C6F78),
+              selectedFontSize: 11,
+              unselectedFontSize: 11,
+              items: tabs
+                  .map((t) => BottomNavigationBarItem(
+                      icon: Icon(t.icon), label: t.shortLabel))
+                  .toList(),
+            ),
           ),
           body: IndexedStack(
             index: index,

@@ -443,6 +443,10 @@ class StaffController extends Controller
             $payload = [
                 'secret' => $pbxSecret,
                 'mode' => 'bridge',
+                // caller=staff: the PBX refuses two-leg bridge calls for
+                // dealer leads (410) since Dec 2026 - staff calls stay
+                // allowed, dealer calls must use the direct web call.
+                'caller' => 'staff',
                 'teacher_number' => $staffPhone,
                 'guardian_number' => $guardianNumber,
             ];

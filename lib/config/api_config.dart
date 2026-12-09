@@ -162,6 +162,16 @@ class ApiConfig {
   static String teacherWebCallUrl(int assignmentId, String token) =>
       'https://panel.bdtuition.com/teacher_webcall.php?assignment=$assignmentId&token=${Uri.encodeComponent(token)}';
 
+  // Staff web call (direct browser call to the guardian of an ACTIVE
+  // ASSIGNMENT, same pattern as the teacher web call). Opened in the
+  // external browser with the staff member's Sanctum token; the page
+  // validates the token once, creates a session, and drops the token
+  // from the URL. The guardian's real number is NEVER in the app or page.
+  // The old bridge "Call Guardian" button is unchanged - this is an
+  // additional option, not a replacement.
+  static String staffWebCallUrl(int assignmentId, String token) =>
+      'https://panel.bdtuition.com/staff_webcall.php?assignment=$assignmentId&token=${Uri.encodeComponent(token)}';
+
   // Save the teacher's note about a specific call. The call endpoint returns a
   // `log_id`; the teacher can attach a short note ("guardian confirmed",
   // "busy", "call back later") to that call log. Each call is a separate entry.

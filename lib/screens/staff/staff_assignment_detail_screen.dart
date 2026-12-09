@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../config/api_config.dart';
 import '../../config/theme.dart';
 import '../../providers/staff_provider.dart';
+import '../../services/staff_api_service.dart';
 import '../../utils/phone_mask.dart';
 import '../../widgets/premium.dart';
 
@@ -110,6 +112,74 @@ class _StaffAssignmentDetailScreenState
     _snack(res['message']?.toString(), ok,
         ok ? 'Calling…' : 'Could not start the call');
     if (ok) _loadRecordings();
+  }
+
+  /// Web Call to the guardian (direct browser call, like the teacher web
+  /// call). The staff member's browser IS the phone (own WebRTC
+  /// extension webrtc-1111..1129, or overflow 4001..4999): the PBX rings
+  /// the browser and connects straight to the guardian, and the guardian
+  /// trunk leg is dialled only after the staff member answers. The old
+  /// Issabel bridge ("Call Guardian" above) is UNCHANGED - this is an
+  /// additional option for active assignments, not a replacement.
+  /// The guardian's number is never shown - the web page only ever
+  /// receives a masked number.
+  void _webCallGuardian() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.call, color: AppTheme.successColor),
+            SizedBox(width: 8),
+            Text('Web Call Guardian'),
+          ],
+        ),
+        content: const Text(
+          'The call opens in your browser - your browser is the phone. '
+          'Allow the microphone when asked, then press Call: the guardian '
+          'will be rung directly. No charge for your own phone on every '
+          'dial any more. The guardian\'s number stays private.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Call'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final token = StaffApiService().token ?? '';
+    if (token.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('You are not logged in. Log in again and try.'),
+          backgroundColor: AppTheme.errorColor,
+        ),
+      );
+      return;
+    }
+
+    final uri = Uri.parse(
+        ApiConfig.staffWebCallUrl(widget.assignmentId, token));
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!mounted) return;
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not open the web call. Try again.'),
+          backgroundColor: AppTheme.errorColor,
+        ),
+      );
+    }
   }
 
   Future<void> _decideCancellation(bool approve) async {
@@ -550,6 +620,29 @@ class _StaffAssignmentDetailScreenState
                           style: const TextStyle(
                               color: AppTheme.slate, fontSize: 12),
                         ),
+                        // ── Web Call guardian (direct browser call, no
+                        // mobile leg): the staff member's browser is the
+                        // phone. The bridge buttons above are unchanged.
+                        if (canCall) ...[
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              onPressed: _webCallGuardian,
+                              icon: const Icon(Icons.phone_in_talk_outlined,
+                                  size: 18),
+                              label: const Text('Web Call Guardian'),
+                              style: ElevatedButton.styleFrom(
+                                  minimumSize: const Size(0, 44)),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Web Call rings your browser directly — no mobile leg, no extra trunk charge. The guardian\'s number stays private.',
+                            style: TextStyle(
+                                color: AppTheme.slate, fontSize: 12),
+                          ),
+                        ],
                       ],
                       // ── Recordings (M23): calls about this assignment,
                       // with a signed recording URL when the PBX has one.

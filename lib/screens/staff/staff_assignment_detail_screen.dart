@@ -42,6 +42,8 @@ class _StaffAssignmentDetailScreenState
   bool _deleting = false;
   bool _addingComment = false;
   String? _calling; // 'teacher' | 'guardian' while a call is starting
+  bool _sendingCv = false; // Task 10: CV send in flight
+  bool _chatLoading = false; // Task 10: guardian chat loading
   final _commentCtrl = TextEditingController();
 
   @override
@@ -112,6 +114,155 @@ class _StaffAssignmentDetailScreenState
     _snack(res['message']?.toString(), ok,
         ok ? 'Calling…' : 'Could not start the call');
     if (ok) _loadRecordings();
+  }
+
+  /// Task 10: send the assigned tutor's CV to the guardian on
+  /// WhatsApp, from the BDTuition official number. The guardian's
+  /// number is never shown — the backend only returns the masked form.
+  Future<void> _sendCv() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('CV পাঠান'),
+        content: const Text(
+          'টিউটরের সিভি অভিভাবকের নম্বরে অফিসিয়াল WhatsApp নম্বর থেকে পাঠানো হবে। অভিভাবকের নম্বর দেখা যাবে না।',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('পাঠান'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _sendingCv = true);
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final res = await staff.sendCvToGuardian(widget.assignmentId);
+    if (!mounted) return;
+    setState(() => _sendingCv = false);
+    final ok = res['success'] == true;
+    _snack(res['message']?.toString(), ok,
+        ok ? 'CV sent.' : 'Could not send the CV');
+  }
+
+  /// Task 10: show the WhatsApp thread with the guardian, like chat
+  /// details — sent CV/messages + the guardian's replies.
+  Future<void> _showGuardianChat() async {
+    setState(() => _chatLoading = true);
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final res = await staff.guardianChat(widget.assignmentId);
+    if (!mounted) return;
+    setState(() => _chatLoading = false);
+    if (res['success'] != true) {
+      _snack(res['message']?.toString(), false, 'Could not load the chat');
+      return;
+    }
+    final messages = (res['messages'] as List?) ?? [];
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+            'Guardian Chat (${res['guardian_masked'] ?? ''})'),
+        content: SizedBox(
+          width: double.maxFinite,
+          height: 360,
+          child: messages.isEmpty
+              ? const Text('এই অভিভাবকের সঙ্গে এখনো কোনো WhatsApp মেসেজ নেই।')
+              : ListView.builder(
+                  itemCount: messages.length,
+                  itemBuilder: (c, i) {
+                    final m =
+                        Map<String, dynamic>.from(messages[i] as Map);
+                    final fromMe = m['from_me'] == true;
+                    return Align(
+                      alignment: fromMe
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(vertical: 4),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: fromMe
+                              ? const Color(0xFFDCF8C6)
+                              : const Color(0xFFF1F1F1),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text((m['text'] ?? '').toString()),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${fromMe ? 'BDTuition (official)' : 'Guardian'} • ${m['time'] ?? ''}',
+                              style: const TextStyle(
+                                  fontSize: 11, color: Colors.grey),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Task 6 (manual): send a WhatsApp message to the assignment's
+  /// tutor from the official number.
+  Future<void> _whatsappTutor() async {
+    final teacher = (_assignment?['teacher'] as Map?) ?? {};
+    final teacherId = teacher['id'];
+    if (teacherId == null) {
+      _snack('No teacher on this assignment.', false);
+      return;
+    }
+    final ctrl = TextEditingController();
+    final message = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('WhatsApp Tutor'),
+        content: TextField(
+          controller: ctrl,
+          maxLines: 4,
+          decoration: const InputDecoration(
+            hintText: 'মেসেজ লিখুন…',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('পাঠান'),
+          ),
+        ],
+      ),
+    );
+    if (message == null || message.isEmpty || !mounted) return;
+    final staff = Provider.of<StaffProvider>(context, listen: false);
+    final res = await staff.whatsappTutor(teacherId as int, message);
+    if (!mounted) return;
+    final ok = res['success'] == true;
+    _snack(res['message']?.toString(), ok,
+        ok ? 'WhatsApp sent.' : 'Could not send the WhatsApp');
   }
 
   /// Web Call to the guardian (direct browser call, like the teacher web
@@ -639,6 +790,58 @@ class _StaffAssignmentDetailScreenState
                           const SizedBox(height: 4),
                           const Text(
                             'Web Call rings your browser directly — no mobile leg, no extra trunk charge. The guardian\'s number stays private.',
+                            style: TextStyle(
+                                color: AppTheme.slate, fontSize: 12),
+                          ),
+                          // ── Tasks 6 + 10: WhatsApp from the official
+                          // number — send the tutor's CV to the guardian,
+                          // read the guardian's replies, message the tutor.
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: ElevatedButton.icon(
+                                  onPressed: _sendingCv ? null : _sendCv,
+                                  icon: const Icon(Icons.send_outlined,
+                                      size: 18),
+                                  label: Text(_sendingCv
+                                      ? 'পাঠানো হচ্ছে…'
+                                      : 'CV পাঠান'),
+                                  style: ElevatedButton.styleFrom(
+                                      minimumSize: const Size(0, 44)),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed:
+                                      _chatLoading ? null : _showGuardianChat,
+                                  icon: const Icon(Icons.chat_outlined,
+                                      size: 18),
+                                  label: Text(_chatLoading
+                                      ? 'লোড হচ্ছে…'
+                                      : 'Guardian Chat'),
+                                  style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size(0, 44)),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: _whatsappTutor,
+                              icon: const Icon(Icons.message_outlined,
+                                  size: 18),
+                              label: const Text('WhatsApp Tutor'),
+                              style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 44)),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'CV / মেসেজ অফিসিয়াল WhatsApp নম্বর থেকে যায় — অভিভাবক বা টিউটরের নম্বর কখনো দেখা যায় না।',
                             style: TextStyle(
                                 color: AppTheme.slate, fontSize: 12),
                           ),

@@ -255,6 +255,17 @@ class ApiService {
     return await _dio.post(ApiConfig.guardianCall(assignmentId));
   }
 
+  /// Task 10 (tutor side): send own CV to the guardian from the
+  /// official number + read the guardian's WhatsApp replies.
+  /// The guardian's number is NEVER returned to the app.
+  Future<Response> sendCvToGuardian(int assignmentId) async {
+    return await _dio.post(ApiConfig.guardianSendCv(assignmentId));
+  }
+
+  Future<Response> guardianChat(int assignmentId) async {
+    return await _dio.get(ApiConfig.guardianChat(assignmentId));
+  }
+
   /// Saves the teacher's note against a call log (the `log_id` returned by
   /// [callGuardian]). The note is optional and capped server-side at 1000 chars.
   Future<Response> saveCallNote(int logId, String note) async {

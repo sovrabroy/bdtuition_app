@@ -136,6 +136,39 @@ class TeacherProvider with ChangeNotifier implements ChatSource {
     }
   }
 
+  /// Task 10 (tutor side): send MY CV to the guardian of this
+  /// assignment from the BDTuition official number. The guardian's
+  /// number never reaches the app.
+  Future<Map<String, dynamic>> sendCvToGuardian(int assignmentId) async {
+    try {
+      final response = await _api.sendCvToGuardian(assignmentId);
+      final data = response.data;
+      if (data is Map) return Map<String, dynamic>.from(data);
+      return {'success': false, 'message': 'Unexpected response.'};
+    } catch (_) {
+      return {
+        'success': false,
+        'message': 'Could not send the CV. Please try again.',
+      };
+    }
+  }
+
+  /// Task 10 (tutor side): the WhatsApp thread with the guardian —
+  /// what the guardian replied, like chat details.
+  Future<Map<String, dynamic>> guardianChat(int assignmentId) async {
+    try {
+      final response = await _api.guardianChat(assignmentId);
+      final data = response.data;
+      if (data is Map) return Map<String, dynamic>.from(data);
+      return {'success': false, 'message': 'Unexpected response.'};
+    } catch (_) {
+      return {
+        'success': false,
+        'message': 'Could not load the chat. Please try again.',
+      };
+    }
+  }
+
   /// Saves the teacher's post-call note against a call log id. Returns true on
   /// success. Silently returns false on any error — the note is optional, so a
   /// failure here should never block the teacher.

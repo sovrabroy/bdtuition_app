@@ -71,6 +71,14 @@ class ApiConfig {
       '/staff/assignments/$id/call-teacher';
   static String staffAssignmentCallGuardian(int id) =>
       '/staff/assignments/$id/call-guardian';
+  // Tasks 6 + 10 (sheet rows 7 + 11): WhatsApp from the BDTuition
+  // official number — CV to the guardian, message to the tutor, and
+  // the guardian's replies as a chat. Numbers stay server-side only.
+  static String staffAssignmentSendCv(int id) =>
+      '/staff/assignments/$id/send-cv';
+  static String staffAssignmentGuardianChat(int id) =>
+      '/staff/assignments/$id/guardian-chat';
+  static const String staffWhatsappTutor = '/staff/whatsapp-tutor';
   static const String staffTuitions = '/staff/tuitions';
   static String staffTuitionDetail(int id) => '/staff/tuitions/$id';
   // Tuition delete / bulk actions / CSV upload / manual SMS /
@@ -154,6 +162,13 @@ class ApiConfig {
   // teacherWebCallUrl() instead (direct browser web call, webrtc-3001..3999).
   static String guardianCall(int assignmentId) =>
       '/guardians/$assignmentId/call';
+
+  // Task 10 (tutor side): send own CV to the guardian from the
+  // official number + read the guardian's WhatsApp replies.
+  static String guardianSendCv(int assignmentId) =>
+      '/guardians/$assignmentId/send-cv';
+  static String guardianChat(int assignmentId) =>
+      '/guardians/$assignmentId/chat';
 
   // Teacher web call (direct browser call, like the dealer web call).
   // Opened in the external browser with the teacher's Sanctum token; the

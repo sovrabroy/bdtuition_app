@@ -1101,6 +1101,42 @@ class StaffProvider with ChangeNotifier implements ChatSource {
     }
   }
 
+  /// Task 10 (staff): send the assigned tutor's CV to the guardian
+  /// from the official WhatsApp number. The guardian's number is
+  /// never returned — only the masked form.
+  Future<Map<String, dynamic>> sendCvToGuardian(int id,
+      {int? teacherId}) async {
+    try {
+      final res = await _api.sendCvToGuardian(id, teacherId: teacherId);
+      return Map<String, dynamic>.from(res.data as Map);
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Task 10 (staff): the WhatsApp thread with the guardian, like
+  /// chat details — sent CV/messages + the guardian's replies.
+  Future<Map<String, dynamic>> guardianChat(int id) async {
+    try {
+      final res = await _api.guardianChat(id);
+      return Map<String, dynamic>.from(res.data as Map);
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
+  /// Task 6 (staff): send a WhatsApp message to a tutor from the
+  /// official number.
+  Future<Map<String, dynamic>> whatsappTutor(
+      int teacherId, String message) async {
+    try {
+      final res = await _api.whatsappTutor(teacherId, message);
+      return Map<String, dynamic>.from(res.data as Map);
+    } catch (e) {
+      return {'success': false, 'message': _errorMessage(e)};
+    }
+  }
+
   /// Schedule a demo for a teacher + tuition.
   Future<Map<String, dynamic>> scheduleDemo({
     required int teacherId,

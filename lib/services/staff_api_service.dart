@@ -556,6 +556,20 @@ class StaffApiService {
   Future<Response> callAssignmentGuardian(int id) =>
       _dio.post(ApiConfig.staffAssignmentCallGuardian(id));
 
+  /// Tasks 6 + 10: WhatsApp from the official number. The tutor's /
+  /// guardian's number is resolved server-side only and never sent
+  /// to the app — only the masked form comes back.
+  Future<Response> sendCvToGuardian(int id, {int? teacherId}) =>
+      _dio.post(ApiConfig.staffAssignmentSendCv(id),
+          data: teacherId != null ? {'teacher_id': teacherId} : null);
+
+  Future<Response> guardianChat(int id) =>
+      _dio.get(ApiConfig.staffAssignmentGuardianChat(id));
+
+  Future<Response> whatsappTutor(int teacherId, String message) =>
+      _dio.post(ApiConfig.staffWhatsappTutor,
+          data: {'teacher_id': teacherId, 'message': message});
+
   /// Admin-only cancellation decisions (backend returns 403 otherwise).
   Future<Response> approveCancellation(int assignmentId) => _dio.post(
       ApiConfig.staffAssignmentCancellationApprove(assignmentId));

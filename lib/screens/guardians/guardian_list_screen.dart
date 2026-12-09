@@ -268,6 +268,35 @@ class _GuardianListScreenState extends State<GuardianListScreen> {
                     ),
                   ),
                   const SizedBox(height: 8),
+                  // Task 10: send MY CV to the guardian from the official
+                  // number + read the guardian's replies. The guardian's
+                  // number is never shown.
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _sendCv(guardian);
+                          },
+                          icon: const Icon(Icons.send_outlined),
+                          label: const Text('CV পাঠান'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _showGuardianChat(guardian);
+                          },
+                          icon: const Icon(Icons.chat_outlined),
+                          label: const Text('Chat দেখুন'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
                   // Close button
                   SizedBox(
                     width: double.infinity,
@@ -282,6 +311,118 @@ class _GuardianListScreenState extends State<GuardianListScreen> {
           },
         );
       },
+    );
+  }
+
+  /// Task 10: send MY CV to this guardian from the BDTuition
+  /// official WhatsApp number. The guardian's number is never shown.
+  Future<void> _sendCv(Map<String, dynamic> guardian) async {
+    final assignmentId = guardian['assignment_id'] ?? guardian['id'];
+    if (assignmentId == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('CV পাঠান'),
+        content: const Text(
+          'আপনার সিভি অভিভাবকের নম্বরে অফিসিয়াল WhatsApp নম্বর থেকে পাঠানো হবে। অভিভাবকের নম্বর দেখা যাবে না।',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('পাঠান'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final provider = Provider.of<TeacherProvider>(context, listen: false);
+    final res = await provider.sendCvToGuardian(assignmentId as int);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text((res['message'] ?? 'Could not send the CV').toString()),
+        backgroundColor:
+            res['success'] == true ? AppTheme.successColor : AppTheme.errorColor,
+      ),
+    );
+  }
+
+  /// Task 10: show the WhatsApp thread with the guardian, like chat
+  /// details — sent CV + the guardian's replies.
+  Future<void> _showGuardianChat(Map<String, dynamic> guardian) async {
+    final assignmentId = guardian['assignment_id'] ?? guardian['id'];
+    if (assignmentId == null) return;
+    final provider = Provider.of<TeacherProvider>(context, listen: false);
+    final res = await provider.guardianChat(assignmentId as int);
+    if (!mounted) return;
+    if (res['success'] != true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text((res['message'] ?? 'Could not load the chat').toString()),
+          backgroundColor: AppTheme.errorColor,
+        ),
+      );
+      return;
+    }
+    final messages = (res['messages'] as List?) ?? [];
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text('Guardian Chat (${res['guardian_masked'] ?? ''})'),
+        content: SizedBox(
+          width: double.maxFinite,
+          height: 360,
+          child: messages.isEmpty
+              ? const Text('এই অভিভাবকের সঙ্গে এখনো কোনো WhatsApp মেসেজ নেই।')
+              : ListView.builder(
+                  itemCount: messages.length,
+                  itemBuilder: (c, i) {
+                    final m =
+                        Map<String, dynamic>.from(messages[i] as Map);
+                    final fromMe = m['from_me'] == true;
+                    return Align(
+                      alignment: fromMe
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(vertical: 4),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: fromMe
+                              ? const Color(0xFFDCF8C6)
+                              : const Color(0xFFF1F1F1),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text((m['text'] ?? '').toString()),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${fromMe ? 'আপনি (BDTuition)' : 'Guardian'} • ${m['time'] ?? ''}',
+                              style: const TextStyle(
+                                  fontSize: 11, color: Colors.grey),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
     );
   }
 

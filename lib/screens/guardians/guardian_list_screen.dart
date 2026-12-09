@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../config/api_config.dart';
 import '../../config/theme.dart';
 import '../../providers/teacher_provider.dart';
+import '../../services/api_service.dart';
 import '../../widgets/premium.dart';
 import '../chat/chat_screen.dart';
 
@@ -282,9 +285,75 @@ class _GuardianListScreenState extends State<GuardianListScreen> {
     );
   }
 
-  /// Places a masked call to the guardian. The guardian's number is never
-  /// shown to the teacher — the backend originates the call through Issabel:
-  /// the teacher's own phone rings first, then gets bridged to the guardian.
+  /// Web Call to the guardian (direct browser call, like the dealer web
+  /// call). The old Issabel bridge is GONE: it rang the teacher's own
+  /// mobile via the paid trunk first and billed that leg on EVERY dial,
+  /// even when the guardian never picked up - 10 dials = 10x charge.
+  /// Now the teacher's browser IS the phone (own WebRTC extension
+  /// webrtc-3001..3999): the PBX rings the browser and connects straight
+  /// to the guardian, and the guardian trunk leg is dialled only after
+  /// the teacher answers. The guardian's number is never shown to the
+  /// teacher - the web page only ever receives a masked number.
+  void _callGuardian(Map<String, dynamic> guardian) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.call, color: AppTheme.successColor),
+            SizedBox(width: 8),
+            Text('Web Call Guardian'),
+          ],
+        ),
+        content: const Text(
+          'The call opens in your browser - your browser is the phone. '
+          'Allow the microphone when asked, then press Call: the guardian '
+          'will be rung directly. No charge for your own phone on every '
+          'dial any more. The guardian\'s number stays private.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Call'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final token = ApiService().token;
+    if (token == null || token.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('You are not logged in. Log in again and try.'),
+          backgroundColor: AppTheme.errorColor,
+        ),
+      );
+      return;
+    }
+
+    final assignmentId = guardian['assignment_id'] ?? guardian['id'];
+    final uri = Uri.parse(
+        ApiConfig.teacherWebCallUrl(int.tryParse('$assignmentId') ?? 0, token));
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!mounted) return;
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not open the web call. Try again.'),
+          backgroundColor: AppTheme.errorColor,
+        ),
+      );
+    }
+  }
+
   /// Opens the per-tuition chat thread (audit item 14). The thread is keyed
   /// by tuition_id, which the guardians list payload does not always carry —
   /// so it is resolved from the guardian-details endpoint first (which
@@ -324,79 +393,6 @@ class _GuardianListScreenState extends State<GuardianListScreen> {
     );
   }
 
-  void _callGuardian(Map<String, dynamic> guardian) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.call, color: AppTheme.successColor),
-            SizedBox(width: 8),
-            Text('Call Guardian'),
-          ],
-        ),
-        content: const Text(
-          'We will connect you to the guardian. Your own phone will ring in a '
-          'few seconds — pick it up and you will be connected. The guardian\'s '
-          'number stays private.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Call'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    // Show loading
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator()),
-    );
-
-    final provider = Provider.of<TeacherProvider>(context, listen: false);
-    final result = await provider
-        .callGuardian(guardian['assignment_id'] ?? guardian['id']);
-
-    if (!mounted) return;
-    Navigator.pop(context); // dismiss loading
-
-    final success = result['success'] == true;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          success
-              ? (result['message']?.toString() ??
-                  'Connecting… your phone will ring shortly.')
-              : (result['message']?.toString() ??
-                  'Could not place the call. Please try again.'),
-        ),
-        backgroundColor:
-            success ? AppTheme.successColor : AppTheme.errorColor,
-      ),
-    );
-
-    // On a successful call the backend returns a `log_id` for this call. Offer
-    // the teacher an optional note ("guardian confirmed", "call back later"…)
-    // right away. The popup only appears once a log_id is present, so nothing
-    // breaks if the backend hasn't been updated yet.
-    if (success) {
-      final logId = _asInt(result['log_id']);
-      if (logId != null) {
-        _showCallNoteSheet(logId);
-      }
-    }
-  }
-
   /// Parses a log id that may arrive as an int or a numeric string.
   int? _asInt(dynamic v) {
     if (v is int) return v;
@@ -404,134 +400,6 @@ class _GuardianListScreenState extends State<GuardianListScreen> {
     return null;
   }
 
-  /// Optional post-call note sheet. Save posts the note against [logId]; Skip
-  /// closes without sending anything. Kept lightweight so it never blocks the
-  /// teacher — a failed save is surfaced as a quiet SnackBar only.
-  void _showCallNoteSheet(int logId) {
-    final controller = TextEditingController();
-    var saving = false;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 20,
-                bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 16),
-                      decoration: BoxDecoration(
-                        color: AppTheme.line,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  const Eyebrow('Call Note'),
-                  const SizedBox(height: AppTheme.gapSm),
-                  const Text(
-                    'How did the call go?',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: AppTheme.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Add an optional note for this call. You can skip this.',
-                    style: TextStyle(fontSize: 13.5, color: AppTheme.slate),
-                  ),
-                  const SizedBox(height: AppTheme.gapLg),
-                  TextField(
-                    controller: controller,
-                    maxLines: 4,
-                    maxLength: 1000,
-                    textInputAction: TextInputAction.newline,
-                    decoration: InputDecoration(
-                      hintText:
-                          'e.g. Guardian confirmed the demo time for tomorrow.',
-                      filled: true,
-                      fillColor: AppTheme.mist,
-                      border: OutlineInputBorder(
-                        borderRadius:
-                            BorderRadius.circular(AppTheme.radiusMd),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppTheme.gapSm),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed:
-                              saving ? null : () => Navigator.pop(ctx),
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(0, 48),
-                          ),
-                          child: const Text('Skip'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: LoadingButton(
-                          label: 'Save Note',
-                          icon: Icons.save_outlined,
-                          loading: saving,
-                          onPressed: () async {
-                            final note = controller.text.trim();
-                            if (note.isEmpty) {
-                              Navigator.pop(ctx);
-                              return;
-                            }
-                            setSheetState(() => saving = true);
-                            final provider = Provider.of<TeacherProvider>(
-                                context,
-                                listen: false);
-                            final ok =
-                                await provider.saveCallNote(logId, note);
-                            if (!ctx.mounted) return;
-                            Navigator.pop(ctx);
-                            if (!mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(ok
-                                    ? 'Note saved.'
-                                    : 'Could not save the note.'),
-                                backgroundColor: ok
-                                    ? AppTheme.successColor
-                                    : AppTheme.errorColor,
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
 }
 
 class _GuardianCard extends StatelessWidget {

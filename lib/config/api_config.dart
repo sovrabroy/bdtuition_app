@@ -149,8 +149,18 @@ class ApiConfig {
   // Masked click-to-call: backend originates the call via Issabel (Asterisk).
   // The guardian number never comes to the app — the teacher only triggers a
   // call and their own phone rings, then gets bridged to the guardian.
+  // DEPRECATED Dec 2026: the bridge is refused by the PBX (HTTP 410) - it
+  // billed a trunk leg to the teacher's own mobile on EVERY dial. Use
+  // teacherWebCallUrl() instead (direct browser web call, webrtc-3001..3999).
   static String guardianCall(int assignmentId) =>
       '/guardians/$assignmentId/call';
+
+  // Teacher web call (direct browser call, like the dealer web call).
+  // Opened in the external browser with the teacher's Sanctum token; the
+  // page validates the token once, creates a session, and drops the token
+  // from the URL. The guardian's real number is NEVER in the app or page.
+  static String teacherWebCallUrl(int assignmentId, String token) =>
+      'https://panel.bdtuition.com/teacher_webcall.php?assignment=$assignmentId&token=${Uri.encodeComponent(token)}';
 
   // Save the teacher's note about a specific call. The call endpoint returns a
   // `log_id`; the teacher can attach a short note ("guardian confirmed",

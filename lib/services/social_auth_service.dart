@@ -1,3 +1,5 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_facebook_auth/flutter_facebook_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
@@ -5,19 +7,25 @@ import 'package:google_sign_in/google_sign_in.dart';
 /// provider token (ID token for Google, access token for Facebook) — the
 /// backend does the real verification and login. Returns null when the user
 /// cancels, or throws a readable message on error.
+///
+/// Google sign-in ALSO signs the user into Firebase Auth (project BDTuition,
+/// bdtuition-7015b) with the same Google credential, so Firebase Auth is a
+/// live session alongside the existing Sanctum/API login — it never replaces
+/// it. The web client ID is NOT hardcoded here: google_sign_in reads
+/// `default_web_client_id` from android/app/google-services.json, so swapping
+/// Firebase projects only needs the new config file, never a code change.
 class SocialAuthService {
-  // The Web client ID (client_type 3 from google-services.json). Required as
-  // serverClientId so Android returns an idToken whose `aud` the backend can
-  // verify. Without this, auth.idToken is usually null on Android.
-  static const String _webClientId =
-      '98555773695-gkt2o9q59nsjqjlhgj5octi199tv2b0n.apps.googleusercontent.com';
-
   static final GoogleSignIn _google = GoogleSignIn(
     scopes: const ['email', 'profile'],
-    serverClientId: _webClientId,
+    // No serverClientId: the Android plugin falls back to the
+    // default_web_client_id string generated from google-services.json.
   );
 
+  /// The Firebase Auth user signed in via Google, if any.
+  static User? get firebaseUser => FirebaseAuth.instance.currentUser;
+
   /// Signs in with Google and returns the ID token, or null if cancelled.
+  /// Also signs into Firebase Auth with the same Google credential.
   static Future<String?> googleIdToken() async {
     // Sign out first so the account chooser always shows (avoids silently
     // reusing a stale account).
@@ -30,6 +38,20 @@ class SocialAuthService {
     final idToken = auth.idToken;
     if (idToken == null || idToken.isEmpty) {
       throw 'Could not get Google credentials. Please try again.';
+    }
+
+    // Firebase Auth session (additional to the backend login below — the
+    // backend still verifies this same ID token and issues the Sanctum token).
+    // Non-fatal: a Firebase hiccup must never block the normal app login.
+    try {
+      await FirebaseAuth.instance.signInWithCredential(
+        GoogleAuthProvider.credential(
+          idToken: idToken,
+          accessToken: auth.accessToken,
+        ),
+      );
+    } catch (e) {
+      debugPrint('Firebase Auth Google sign-in skipped: $e');
     }
     return idToken;
   }
@@ -62,6 +84,9 @@ class SocialAuthService {
     } catch (_) {}
     try {
       await FacebookAuth.instance.logOut();
+    } catch (_) {}
+    try {
+      await FirebaseAuth.instance.signOut();
     } catch (_) {}
   }
 }

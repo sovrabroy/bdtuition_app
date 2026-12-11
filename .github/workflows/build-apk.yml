@@ -56,7 +56,7 @@ jobs:
             echo "signed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > android/upload-keystore.jks
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
           cat > android/key.properties <<EOF
           storeFile=upload-keystore.jks
           storePassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -83,4 +83,4 @@ jobs:
 
       - name: Clean up signing material
         if: always()
-        run: rm -f android/key.properties android/upload-keystore.jks
+        run: rm -f android/key.properties android/app/upload-keystore.jks
